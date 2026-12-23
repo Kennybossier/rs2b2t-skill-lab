@@ -27,26 +27,26 @@ const output=async(file:string,value:unknown)=>writeFile(join('dist/data',file),
 for(const snapshot of raw.snapshots){
  if(snapshot.error||snapshot.boards.length!==19||!snapshot.players.length)continue;
  const range=snapshot.range;ranges.push(range);
- const response=await handleXpRoute(new Request(`http://localhost/api/xp/overview?range=${range}`));
+ const response=await handleXpRoute(new Request(`http://localhost/api/xp/overview?range=${range}`),builtAt);
  if(!response.ok)throw new Error(`Overview failed for range ${range}`);
  const overview=await response.json() as any;
  overview.phase='Published snapshot';overview.running=false;overview.recordsRunning=false;
  await output(`overview-${range}.json`,overview);
  const players=Object.fromEntries(snapshot.players.map((player:any)=>{
   roster.set(player.slug,{name:player.name,slug:player.slug});
-  return [player.slug,publishCharacter(player)];
+  return [player.slug,publishCharacter(player,builtAt)];
  }));
  await output(`characters-${range}.json`,players);
 }
 if(!ranges.length)throw new Error('No valid snapshots; refusing to publish an empty site.');
-const alltime=allTimeStatus(hours);
+const alltime=allTimeStatus(hours,builtAt);
 alltime.running=false;alltime.error=null;alltime.phase=alltime.complete?'Complete · retained history checked':'Saved historical scan checkpoint';
 await output('alltime.json',alltime);
-await output('hours.json',Object.fromEntries(hours.map(p=>[`${p.slug}:${p.skill}`,publishHour(p.best,p.slug)])));
+await output('hours.json',Object.fromEntries(hours.map(p=>[`${p.slug}:${p.skill}`,publishHour(p.best,p.slug,builtAt)])));
 let warning='';try{warning=JSON.parse(await readFile(join(state,'refresh-status.json'),'utf8')).warning??'';}catch{}
 const manifest={version:1,builtAt,ranges:ranges.sort((a,b)=>Number(a)-Number(b)),characters:[...roster.values()].sort((a,b)=>a.name.localeCompare(b.name)),warning,
  source:'https://rs2b2t.com/progress',rateSource:RATE_SOURCE,scanDays:alltime.scannedDays};
 await saveHistory(history);
-await output('history.json',buildHistory(history));
+await output('history.json',buildHistory(history,builtAt));
 await output('manifest.json',manifest);await writeFile('dist/.nojekyll','');
 console.log(JSON.stringify({ranges:manifest.ranges,characters:roster.size,scanDays:alltime.scannedDays,output:resolve('dist')}));

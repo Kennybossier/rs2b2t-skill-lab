@@ -67,16 +67,17 @@ export function historyHours(pairs:HistoryPair[],cutoff=Infinity):HourCandidate[
 }
 export function pointRanks(pairs:HistoryPair[],cutoff:number):Ranked[]{
  const hours=historyHours(pairs,cutoff);
- const boards=SKILLS.map(skill=>({leaders:topFiveHours(hours,skill)}));
+ const boards=SKILLS.map(skill=>({leaders:topFiveHours(hours,skill,cutoff-DAY)}));
  return scoreHourlyRecords(boards).slice(0,10).map(({name,slug,points},i)=>({name,slug,value:points,rank:i+1}));
 }
 export function maxRanks(players:HistoryPlayer[],boundary:string,hours=trackerHours):Ranked[]{
+ const day=Date.parse(boundary+'T00:00:00Z')-DAY;
  return players.flatMap(p=>{
   const xp=SKILLS.map(skill=>p.skills[skill]?.xp[boundary]);
   if(xp.some(n=>n===undefined))return [];
   let value=0;
   for(let i=0;i<SKILLS.length;i++){const skill=SKILLS[i];if(skill==='hitpoints')continue;const h=hours(skill,xp[i]!,MAX_XP);if(h===null)return [];value+=h;}
-  return [{slug:p.slug,name:p.name,value:value*remainingTimeFactor(p.slug)}];
+  return [{slug:p.slug,name:p.name,value:value*remainingTimeFactor(p.slug,day)}];
  }).sort((a,b)=>a.value-b.value||a.name.localeCompare(b.name)).slice(0,10).map((p,i)=>({...p,rank:i+1}));
 }
 export function buildHistory(history:HistoryState,now=Date.now()){

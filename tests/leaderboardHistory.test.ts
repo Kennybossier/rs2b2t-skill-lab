@@ -38,12 +38,16 @@ test('points include pre-month records, exclude future records and aggregate acr
  expect(pointRanks([a,b],Date.parse('2026-11-20T00:00:00Z'))[0].slug).toBe('a');
  expect(pointRanks([pair('z'),pair('b','mining')],Date.now()).map(p=>p.slug)).toEqual(['b','z']);
 });
-test('historical ranks use the same adjusted measures as the current leaderboards',()=>{
- const boundary='2026-11-18';
- const rank=maxRanks([player('clint',MAX_XP-100),player('other',MAX_XP-110)],boundary,(_s,from,to)=>(to-from)/100);
+test('historical ranks use the adjustment for the day shown on the chart',()=>{
+ const boundary='2027-01-08';
+ const rank=maxRanks([player('clint',MAX_XP-100,boundary),player('other',MAX_XP-110,boundary)],boundary,(_s,from,to)=>(to-from)/100);
  expect(rank.map(r=>r.slug)).toEqual(['other','clint']);
  expect(rank[1].value).toBeCloseTo(18*1.15);
- const results=pointRanks([pair('clint'),pair('other','attack',[hour(90,'2026-10-01T12:00:00Z')])],Date.parse(boundary));
+ const pairs=[pair('clint'),pair('other','attack',[hour(90,'2026-10-01T12:00:00Z')])];
+ expect(pointRanks(pairs,Date.parse('2026-12-24')).map(r=>[r.slug,r.value])).toEqual([['clint',5],['other',4]]);
+ expect(pointRanks(pairs,Date.parse('2027-01-03'))[0].slug).toBe('clint');
+ expect(pointRanks(pairs,Date.parse('2027-01-04'))[0].slug).toBe('other');
+ const results=pointRanks(pairs,Date.parse(boundary));
  expect(results.map(r=>[r.slug,r.value])).toEqual([['other',5],['clint',4]]);
 });
 test('cross-midnight records count on their finish day, in either collection order',()=>{

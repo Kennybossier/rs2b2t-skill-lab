@@ -2,7 +2,7 @@
 import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {RATE_SOURCE,trackerRate,trackerSkill,trackerEstimate,trackerMethods} from './xpRates';
-import {performanceFactor, remainingTimeFactor} from './playerMetrics';
+import {performanceFactor} from './playerMetrics';
 import {scoreHourlyRecords} from './xpScoreboard';
 export const SKILLS = ['attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','runecraft'] as const;
 export const skillName = (s: string) => s === 'runecraft' ? 'Runecrafting' : s[0].toUpperCase() + s.slice(1);
@@ -11,8 +11,9 @@ export type Stat = { skill: string; level: number; xp: number; gains: number | n
 export type Player = { name: string; slug: string; skills: Stat[]; hoursOnline?: number | null };
 type Row = Stat & { name: string; slug: string };
 export type RecordHour = { xp: number; from: number; to: number; samples: number };
+type PlayerHour = RecordHour & {name: string; slug: string};
 export type XpPoint = {t:number;xp:number};
-type SkillBoard = { skill: string; baseline: number | null; referenceKind: 'skill'|'online'|null; sample: number; population: number; hours: number; leaders: Row[]; candidates: Row[]; record: (RecordHour & { name: string; slug: string }) | null; scanned: number; recordErrors: number };
+type SkillBoard = { skill: string; baseline: number | null; referenceKind: 'skill'|'online'|null; sample: number; population: number; hours: number; leaders: Row[]; candidates: Row[]; record: PlayerHour | null; records?: PlayerHour[]; scanned: number; recordErrors: number };
 const decode = (s: string) => s.replace(/<[^>]*>/g, '').replace(/&(?:amp|lt|gt|quot|#39|nbsp|mdash|ndash);/g, x => ({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&nbsp;':' ','&mdash;':'—','&ndash;':'–'}[x] ?? x)).trim();
 const number = (s: string): number | null => { const v = decode(s).replace(/[,+\s]/g,''); return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : null; };
 const attr = (s: string, key: string) => new RegExp(`(?:^|\\s)${key}=(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(s)?.slice(1).find(v => v !== undefined) ?? '';
@@ -174,40 +175,38 @@ function persist(){
 }
 const scale = (value: number | null, factor: number) => value === null ? null : value * factor;
 
-function adjustedTraining<T extends ReturnType<typeof trackerSkill>>(skill: T, slug: string): T {
-    const factor = performanceFactor(slug);
+function adjustedTraining<T extends ReturnType<typeof trackerSkill>>(skill: T, factor: number): T {
     return {...skill, ehp: scale(skill.ehp, factor), gainedEhp: scale(skill.gainedEhp, factor),
-        hoursTo99: scale(skill.hoursTo99, remainingTimeFactor(slug))};
+        hoursTo99: scale(skill.hoursTo99, 2 - factor)};
 }
 
-function adjustedActivity<T extends Stat>(stat: T, slug: string): T {
-    const factor = performanceFactor(slug);
+function adjustedActivity<T extends Stat>(stat: T, factor: number): T {
     return {...stat, gains: scale(stat.gains, factor), rate: scale(stat.rate, factor)};
 }
 
-function playerEstimate(player: Player) {
+function playerEstimate(player: Player, factor: number) {
     const estimate = trackerEstimate(player.skills);
-    const factor = performanceFactor(player.slug);
-    const timeFactor = remainingTimeFactor(player.slug);
+    const timeFactor = 2 - factor;
     return {...estimate, hours: scale(estimate.hours, timeFactor), knownHours: estimate.knownHours * timeFactor,
         totalEhp: estimate.totalEhp * factor, gainedEhp: scale(estimate.gainedEhp, factor),
-        skills: estimate.skills.map(skill => adjustedTraining(adjustedActivity(skill, player.slug), player.slug))};
+        skills: estimate.skills.map(skill => adjustedTraining(adjustedActivity(skill, factor), factor))};
 }
 
-export function publishCharacter(player: Player) {
-    const estimate = playerEstimate(player);
-    return {...player, skills: player.skills.map(skill => adjustedActivity(skill, player.slug)),
+export function publishCharacter(player: Player, asOf = Date.now()) {
+    const factor = performanceFactor(player.slug, asOf);
+    const estimate = playerEstimate(player, factor);
+    return {...player, skills: player.skills.map(skill => adjustedActivity(skill, factor)),
         timeToMax: estimate, referenceRates: Object.fromEntries(estimate.skills.map(s => [s.skill, s.referenceRate])),
         referenceSource: RATE_SOURCE, referenceProvisional: false};
 }
 
-export function publishHour<T extends RecordHour>(record: T | null, slug: string): T | null {
-    return record && {...record, xp: record.xp * performanceFactor(slug)};
+export function publishHour<T extends RecordHour>(record: T | null, slug: string, asOf = Date.now()): T | null {
+    return record && {...record, xp: record.xp * performanceFactor(slug, asOf)};
 }
 
-export function rankPlayers(players:Player[]) {
+export function rankPlayers(players:Player[],asOf=Date.now()) {
     const ranked = players.map(p=>{
-        const estimate=playerEstimate(p);
+        const estimate=playerEstimate(p,performanceFactor(p.slug,asOf));
         const hoursOnline = p.hoursOnline != null && Number.isFinite(p.hoursOnline) && p.hoursOnline > 0 ? p.hoursOnline : null;
         const efficiency = hoursOnline !== null && estimate.missingSkills.length === 0 ? 100 * estimate.totalEhp / hoursOnline : null;
         return {name:p.name,slug:p.slug,total:estimate.totalEhp,gained:estimate.gainedEhp,hoursToMax:estimate.hours,skillsMaxed:estimate.skillsMaxed,remainingXp:estimate.remainingXp,hoursOnline,efficiency};
@@ -264,12 +263,11 @@ async function scanRecords(s:Snapshot,limit=3) {
     s.recordsRunning=true;
     try{
         for(const b of s.boards) {
-            b.record=null;b.scanned=0;b.recordErrors=0;
+            b.record=null;b.records=[];b.scanned=0;b.recordErrors=0;
             for(const p of b.candidates.slice(0,limit)) {
                 try{
                     const record=bestHour(await source(`/progress/${p.slug}?range=1&skill=${b.skill}`));
-                    if(record && (!b.record || record.xp * performanceFactor(p.slug) >
-                        b.record.xp * performanceFactor(b.record.slug)))b.record={...record,name:p.name,slug:p.slug};
+                    if(record)b.records.push({...record,name:p.name,slug:p.slug});
                     b.scanned++;
                 }catch{b.recordErrors++;}
             }
@@ -311,9 +309,9 @@ function saveAllTime(){
     catch(error){console.warn('All-time XP scan could not be saved:',error instanceof Error?error.message:String(error));}
 }
 export type HourCandidate = Pick<AllTimeCandidate,'name'|'slug'|'skill'|'best'>;
-export function topFiveHours(players:HourCandidate[],skill:string){
+export function topFiveHours(players:HourCandidate[],skill:string,asOf=Date.now()){
     return players.flatMap(p=>p.skill===skill&&p.best!==null&&p.best.xp>0
-        ? [{name:p.name,slug:p.slug,...publishHour(p.best,p.slug)!}] : [])
+        ? [{name:p.name,slug:p.slug,...publishHour(p.best,p.slug,asOf)!}] : [])
         .sort((a,b)=>b.xp-a.xp||a.slug.localeCompare(b.slug)).slice(0,5);
 }
 export function topFiveMedian(rates:number[]):number|null {
@@ -363,11 +361,11 @@ export function scanProgress(job:Pick<AllTimeScan,'players'|'discoveredSkills'|'
     const percent=job.complete?100:total?Math.max(0,Math.min(99.9,current/total*100)):0;
     return {stage,label,current,total,percent,checkedDays,totalDays,historiesIndexed,historiesTotal};
 }
-export function allTimeStatus(bestHours: HourCandidate[] | undefined = allTime?.players){
+export function allTimeStatus(bestHours: HourCandidate[] | undefined = allTime?.players, asOf = Date.now()){
     if(!allTime || !bestHours)return {running:false,complete:false,phase:'Not scanned yet',boards:[],scoreboard:[],scannedDays:0,playerCount:0,discoveredSkills:0,error:null};
     const boards=SKILLS.map(skill=>{
             const players=allTime!.players.filter(p=>p.skill===skill);
-            const leaders=topFiveHours(bestHours,skill);
+            const leaders=topFiveHours(bestHours,skill,asOf);
             return {skill,leaders,referenceRate:trackerRate(skill,MAX_SKILL_XP),observedMedian:topFiveMedian(leaders.map(p=>p.xp)),referenceSample:leaders.length,players:players.length,overallPlayers:(allTime!.overallPlayers??[]).filter(p=>players.some(c=>c.slug===p.slug)).length,scannedDays:players.reduce((n,p)=>n+p.next,0),totalDays:players.reduce((n,p)=>n+(p.days?.length??0),0),historiesRead:players.filter(p=>p.days!==null).length};
         });
     return {running:allTime.running,complete:allTime.complete,phase:allTime.phase,error:allTime.error,startedAt:allTime.startedAt,updatedAt:allTime.updatedAt,scannedDays:allTime.scannedDays,unavailableDays:allTime.unavailableDays,playerCount:allTime.players.length,discoveredSkills:allTime.discoveredSkills,overallPlayers:allTime.overallPlayers??[],progress:scanProgress(allTime),
@@ -422,7 +420,7 @@ async function runAllTimeScan(){
     }catch(error){job.error=`${job.phase}: ${error instanceof Error?error.message:String(error)}`;job.phase='Paused after an error · resume to retry';}
     finally{job.running=false;job.updatedAt=Date.now();if(pauseAllTime)job.phase='Paused · resume saved scan';saveAllTime();allTimeWorker=null;}
 }
-function handleAllTime(req:Request,url:URL):Response{
+function handleAllTime(req:Request,url:URL,asOf:number):Response{
     if(req.method==='POST'){
         const action=url.searchParams.get('action')??'start';
         if(!['start','pause','restart'].includes(action))return Response.json({error:'Invalid scan action'},{status:400});
@@ -433,12 +431,12 @@ function handleAllTime(req:Request,url:URL):Response{
             if(!allTime.complete||allTime.overallPlayers?.length!==40)allTimeWorker=runAllTimeScan();
         }
     }else if(req.method!=='GET')return Response.json({error:'Method not allowed'},{status:405});
-    return Response.json(allTimeStatus(),{headers:{'cache-control':'no-store'}});
+    return Response.json(allTimeStatus(undefined,asOf),{headers:{'cache-control':'no-store'}});
 }
-export async function handleXpRoute(req:Request):Promise<Response> {
+export async function handleXpRoute(req:Request,asOf=Date.now()):Promise<Response> {
     const url=new URL(req.url),range=url.searchParams.get('range')??'7';
     const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}});
-    if(url.pathname==='/api/xp/alltime')return handleAllTime(req,url);
+    if(url.pathname==='/api/xp/alltime')return handleAllTime(req,url,asOf);
     if(!ranges.has(range))return reply({error:'Choose 1, 7 or 30 days.'},400);
     if(req.method!=='GET'&&req.method!=='POST')return reply({error:'Method not allowed'},405);
     try {
@@ -446,12 +444,12 @@ export async function handleXpRoute(req:Request):Promise<Response> {
             const name=url.searchParams.get('name')??'';
             if(!/^[a-z0-9_]{1,12}$/.test(cleanName(name)))return reply({error:'Use a character name of 1–12 letters, numbers or spaces.'},400);
             const player=await character(name,range);
-            return reply(publishCharacter(player));
+            return reply(publishCharacter(player,asOf));
         }
         if(url.pathname==='/api/xp/hour'&&req.method==='GET') {
             const name=cleanName(url.searchParams.get('name')??''),skill=url.searchParams.get('skill')??'';
             if(!/^[a-z0-9_]{1,12}$/.test(name)||!SKILLS.includes(skill as typeof SKILLS[number]))return reply({error:'Invalid character or skill.'},400);
-            return reply({record:publishHour(bestHour(await source(`/progress/${name}?range=1&skill=${skill}`)),name),fetchedAt:Date.now()});
+            return reply({record:publishHour(bestHour(await source(`/progress/${name}?range=1&skill=${skill}`)),name,asOf),fetchedAt:Date.now()});
         }
         if(!['/api/xp/overview','/api/xp/refresh','/api/xp/records'].includes(url.pathname))return reply({error:'Not found'},404);
         let s=snapshots.get(range);
@@ -466,10 +464,17 @@ export async function handleXpRoute(req:Request):Promise<Response> {
             void scanRecords(s,10);
         }
         const rates=efficiencyRateMap();
-        const boards=s.boards.map(b=>({...b, baseline:rates[b.skill], methods:trackerMethods(b.skill),
-            leaders:b.leaders.map(p=>({...adjustedActivity(p,p.slug),...adjustedTraining(trackerSkill(b.skill,p.xp,p.gains),p.slug)})),
-            candidates:b.candidates.map(p=>adjustedActivity(p,p.slug)).sort((a,b)=>(b.rate??0)-(a.rate??0)),
-            record:b.record ? publishHour(b.record,b.record.slug) : null, referenceKind:'2004tracker'}));
-        return reply({...s,players:undefined,boards,...rankPlayers(s.players),playerCount:s.players.length,verified:false,unseenUpperBound:null,referenceSource:RATE_SOURCE,referenceProvisional:false});
+        const boards=s.boards.map(({records,...b})=>{
+            const record=(records??(b.record?[b.record]:[]))
+                .map(r=>publishHour(r,r.slug,asOf)!).sort((a,b)=>b.xp-a.xp)[0]??null;
+            return {...b, baseline:rates[b.skill], methods:trackerMethods(b.skill), record, referenceKind:'2004tracker',
+                leaders:b.leaders.map(p=>{
+                    const factor=performanceFactor(p.slug,asOf);
+                    return {...adjustedActivity(p,factor),...adjustedTraining(trackerSkill(b.skill,p.xp,p.gains),factor)};
+                }),
+                candidates:b.candidates.map(p=>adjustedActivity(p,performanceFactor(p.slug,asOf)))
+                    .sort((a,b)=>(b.rate??0)-(a.rate??0))};
+        });
+        return reply({...s,players:undefined,boards,...rankPlayers(s.players,asOf),playerCount:s.players.length,verified:false,unseenUpperBound:null,referenceSource:RATE_SOURCE,referenceProvisional:false});
     }catch(error){return reply({error:error instanceof Error?error.message:String(error)},502);}
 }

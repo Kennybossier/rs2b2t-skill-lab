@@ -1,4 +1,5 @@
 import {test,expect} from 'bun:test';
+import {performanceFactor} from '../src/playerMetrics';
 import {bestHour,ehp,parseBoard,parsePlayer,referenceRate,sampleReference,SKILLS,skillName,handleXpRoute,historicalDays,joinHistoryEdges,topFiveHours,selectOverallTop40,addOverallContenders,topFiveMedian,estimateTimeToMax,MAX_SKILL_XP,scanProgress,publishCharacter,rankPlayers} from '../src/xpAnalytics';
 const stat=(gains:number,hours:number|null,rate:number|null=100)=>({skill:'mining',xp:5000,level:20,gains,hours,rate});
 test('reference rate is hours-weighted and excludes missing and tiny denominators',()=>{
@@ -72,27 +73,38 @@ test('all-time list returns five players by their best positive hour and keeps o
     expect(top[0].from).toBe(Date.parse('2026-08-01'));expect(topFiveHours(players,'fishing')).toEqual([]);
 });
 test('publication adjusts personal rates and efficiency once and ranks using adjusted results',()=>{
+    const asOf=Date.parse('2027-01-07T00:00:00+01:00');
     const skills=SKILLS.map(skill=>({...stat(1000,10),skill,xp:5000}));
     const player={name:'Clint',slug:'clint',skills,hoursOnline:25};
     const control={...player,name:'Control',slug:'control'};
-    const result=publishCharacter(player),baseline=publishCharacter(control);
+    const result=publishCharacter(player,asOf),baseline=publishCharacter(control,asOf);
     expect(result.skills[0].rate).toBe(85);
     expect(result.timeToMax.skills[0].gains).toBe(850);
     expect(result.timeToMax.skills[0].ehp).toBeCloseTo(baseline.timeToMax.skills[0].ehp!*0.85);
     expect(result.timeToMax.hours).toBeCloseTo(baseline.timeToMax.hours!*1.15);
     expect(result.skills[0].xp).toBe(5000);
     expect(player.skills[0].rate).toBe(100);
-    expect(publishCharacter({...player,skills:[{...skills[0],rate:null,gains:null}]}).skills[0].rate).toBeNull();
-    const rankings=rankPlayers([player,control]);
+    expect(publishCharacter({...player,skills:[{...skills[0],rate:null,gains:null}]},asOf).skills[0].rate).toBeNull();
+    const rankings=rankPlayers([player,control],asOf);
     expect(rankings.leaders.map(p=>p.slug)).toEqual(['control','clint']);
     expect(rankings.efficiencyLeaders[1].efficiency).toBeCloseTo(rankings.efficiencyLeaders[0].efficiency!*0.85);
     const record={xp:100,from:0,to:3600000,samples:5};
     const leaders=topFiveHours([
         {name:'Clint',slug:'clint',skill:'mining',best:record},
         {name:'Control',slug:'control',skill:'mining',best:{...record,xp:90}},
-    ],'mining');
+    ],'mining',asOf);
     expect(leaders.map(p=>p.xp)).toEqual([90,85]);
     expect(record.xp).toBe(100);
+});
+test('daily adjustment increases by one percentage point from Brussels midnight and caps at 15%',()=>{
+    const start=Date.parse('2026-12-23T23:00:00Z'), day=86_400_000;
+    expect(performanceFactor('clint',start-1)).toBe(1);
+    for(let i=0;i<15;i++){
+        expect(performanceFactor('Clint',start+i*day)).toBe((99-i)/100);
+        expect(performanceFactor('clint',start+(i+1)*day-1)).toBe((99-i)/100);
+    }
+    expect(performanceFactor('clint',start+100*day)).toBe(0.85);
+    expect(performanceFactor('someone_else',start+100*day)).toBe(1);
 });
 test('overall roster includes precisely ranks 1–40 across both leaderboard pages',()=>{
     const rows=Array.from({length:42},(_,i)=>({name:`P${i}`,slug:`p${i}`,level:1900-i}));
