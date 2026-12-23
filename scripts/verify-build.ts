@@ -2,7 +2,8 @@ import {strict as assert} from 'node:assert';
 const manifest=await Bun.file('dist/data/manifest.json').json();
 assert.ok(manifest.ranges.length);assert.ok(manifest.characters.length>=400);
 const html=await Bun.file('dist/index.html').text(),js=await Bun.file('dist/xp.js').text();
-assert.ok(html.includes('href="./xp.css"'));assert.ok(html.includes('src="./xp.js"'));
+assert.ok(html.includes('href="./xp.css"'));assert.ok(html.includes(`src="./xp.js?v=${manifest.builtAt}"`));
+assert.ok(js.includes('function reloadHistory'));
 assert.ok(!html.includes('127.0.0.1'));assert.ok(!js.includes('localStorage'));assert.ok(!js.includes('/api/xp/'));
 for(const range of manifest.ranges){
  const overview=await Bun.file(`dist/data/overview-${range}.json`).json();

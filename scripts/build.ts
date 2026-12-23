@@ -11,8 +11,15 @@ const {buildHistory,historyHours}=await import('../src/leaderboardHistory');
 const {RATE_SOURCE}=await import('../src/xpRates');
 const history=await loadHistory();
 const hours=historyHours(Object.values(history.pairs));
+const builtAt=Date.now();
 await mkdir('dist/data',{recursive:true});
-for(const file of await readdir('public'))await copyFile(join('public',file),join('dist',file));
+for(const file of await readdir('public')){
+ if(file==='index.html'||file.endsWith('.js'))continue;
+ await copyFile(join('public',file),join('dist',file));
+}
+await Bun.build({entrypoints:['public/xp.js'],outdir:'dist',target:'browser'});
+const html=await readFile('public/index.html','utf8');
+await writeFile('dist/index.html',html.replace('src="./xp.js"',`src="./xp.js?v=${builtAt}"`));
 const raw=JSON.parse(await readFile(join(state,'xp-analytics-cache.json'),'utf8'));
 const roster=new Map<string,{name:string;slug:string}>();
 const ranges:string[]=[];
@@ -37,7 +44,7 @@ alltime.running=false;alltime.error=null;alltime.phase=alltime.complete?'Complet
 await output('alltime.json',alltime);
 await output('hours.json',Object.fromEntries(hours.map(p=>[`${p.slug}:${p.skill}`,publishHour(p.best,p.slug)])));
 let warning='';try{warning=JSON.parse(await readFile(join(state,'refresh-status.json'),'utf8')).warning??'';}catch{}
-const manifest={version:1,builtAt:Date.now(),ranges:ranges.sort((a,b)=>Number(a)-Number(b)),characters:[...roster.values()].sort((a,b)=>a.name.localeCompare(b.name)),warning,
+const manifest={version:1,builtAt,ranges:ranges.sort((a,b)=>Number(a)-Number(b)),characters:[...roster.values()].sort((a,b)=>a.name.localeCompare(b.name)),warning,
  source:'https://rs2b2t.com/progress',rateSource:RATE_SOURCE,scanDays:alltime.scannedDays};
 await saveHistory(history);
 await output('history.json',buildHistory(history));
