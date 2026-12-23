@@ -23,6 +23,7 @@ export async function snapshotApi(path,range,method='GET'){
  if(method!=='GET')throw new Error('Data collection runs on GitHub Actions; visitors can view the published snapshot.');
  if(operation==='overview')return json(`overview-${range}.json`);
  if(operation==='alltime')return json('alltime.json');
+ if(operation==='history')return json('history.json');
  if(operation==='character'){
   const slug=(url.searchParams.get('name')??'').trim().toLowerCase().replace(/ /g,'_');
   if(!/^[a-z0-9_]{1,12}$/.test(slug))throw new Error('Use a character name of 1–12 letters, numbers or spaces.');

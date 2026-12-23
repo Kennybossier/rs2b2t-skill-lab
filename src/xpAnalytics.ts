@@ -2,13 +2,15 @@
 import {readFileSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {RATE_SOURCE,trackerRate,trackerSkill,trackerEstimate,trackerMethods} from './xpRates';
+import {performanceFactor, remainingTimeFactor} from './playerMetrics';
+import {scoreHourlyRecords} from './xpScoreboard';
 export const SKILLS = ['attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','runecraft'] as const;
 export const skillName = (s: string) => s === 'runecraft' ? 'Runecrafting' : s[0].toUpperCase() + s.slice(1);
 export const MAX_SKILL_XP=13_034_431;
 export type Stat = { skill: string; level: number; xp: number; gains: number | null; rate: number | null; hours: number | null };
 export type Player = { name: string; slug: string; skills: Stat[]; hoursOnline?: number | null };
 type Row = Stat & { name: string; slug: string };
-type RecordHour = { xp: number; from: number; to: number; samples: number };
+export type RecordHour = { xp: number; from: number; to: number; samples: number };
 export type XpPoint = {t:number;xp:number};
 type SkillBoard = { skill: string; baseline: number | null; referenceKind: 'skill'|'online'|null; sample: number; population: number; hours: number; leaders: Row[]; candidates: Row[]; record: (RecordHour & { name: string; slug: string }) | null; scanned: number; recordErrors: number };
 const decode = (s: string) => s.replace(/<[^>]*>/g, '').replace(/&(?:amp|lt|gt|quot|#39|nbsp|mdash|ndash);/g, x => ({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&nbsp;':' ','&mdash;':'—','&ndash;':'–'}[x] ?? x)).trim();
@@ -78,14 +80,15 @@ export function chartPoints(html:string,bucket='hour'): {points:XpPoint[];tolera
     if(!points.every(p=>Number.isFinite(p.t)))return null;
     return {points,tolerance};
 }
-export function bestHourPoints(points:XpPoint[],tolerance:number):RecordHour|null {
+export function bestHourPoints(points:XpPoint[],tolerance:number,boundary?:number):RecordHour|null {
     let best: RecordHour | null = null;
     for (let i=0;i<points.length;i++) {
         for (let j=i+1;j<points.length;j++) {
             const duration=points[j].t-points[i].t;
             if (duration > 3600000+tolerance) break;
             if (points[j].xp < points[j-1].xp || points[j].t-points[j-1].t > 1800000+tolerance) break;
-            if (Math.abs(duration-3600000) <= tolerance) {
+            if (Math.abs(duration-3600000) <= tolerance &&
+                (boundary===undefined || (points[i].t<boundary&&points[j].t>=boundary))) {
                 const xp=points[j].xp-points[i].xp;
                 if (xp >= 0 && (!best || xp > best.xp)) best={xp,from:Math.round(points[i].t),to:Math.round(points[j].t),samples:j-i+1};
             }
@@ -169,9 +172,42 @@ function persist(){
     try{mkdirSync(cacheDir,{recursive:true});writeFileSync(cacheFile+'.tmp',JSON.stringify({version:2,snapshots:[...snapshots.values()].filter(s=>!s.running)}));renameSync(cacheFile+'.tmp',cacheFile);}
     catch(error){console.warn('XP snapshot could not be saved:',error instanceof Error?error.message:String(error));}
 }
+const scale = (value: number | null, factor: number) => value === null ? null : value * factor;
+
+function adjustedTraining<T extends ReturnType<typeof trackerSkill>>(skill: T, slug: string): T {
+    const factor = performanceFactor(slug);
+    return {...skill, ehp: scale(skill.ehp, factor), gainedEhp: scale(skill.gainedEhp, factor),
+        hoursTo99: scale(skill.hoursTo99, remainingTimeFactor(slug))};
+}
+
+function adjustedActivity<T extends Stat>(stat: T, slug: string): T {
+    const factor = performanceFactor(slug);
+    return {...stat, gains: scale(stat.gains, factor), rate: scale(stat.rate, factor)};
+}
+
+function playerEstimate(player: Player) {
+    const estimate = trackerEstimate(player.skills);
+    const factor = performanceFactor(player.slug);
+    const timeFactor = remainingTimeFactor(player.slug);
+    return {...estimate, hours: scale(estimate.hours, timeFactor), knownHours: estimate.knownHours * timeFactor,
+        totalEhp: estimate.totalEhp * factor, gainedEhp: scale(estimate.gainedEhp, factor),
+        skills: estimate.skills.map(skill => adjustedTraining(adjustedActivity(skill, player.slug), player.slug))};
+}
+
+export function publishCharacter(player: Player) {
+    const estimate = playerEstimate(player);
+    return {...player, skills: player.skills.map(skill => adjustedActivity(skill, player.slug)),
+        timeToMax: estimate, referenceRates: Object.fromEntries(estimate.skills.map(s => [s.skill, s.referenceRate])),
+        referenceSource: RATE_SOURCE, referenceProvisional: false};
+}
+
+export function publishHour<T extends RecordHour>(record: T | null, slug: string): T | null {
+    return record && {...record, xp: record.xp * performanceFactor(slug)};
+}
+
 export function rankPlayers(players:Player[]) {
     const ranked = players.map(p=>{
-        const estimate=trackerEstimate(p.skills);
+        const estimate=playerEstimate(p);
         const hoursOnline = p.hoursOnline != null && Number.isFinite(p.hoursOnline) && p.hoursOnline > 0 ? p.hoursOnline : null;
         const efficiency = hoursOnline !== null && estimate.missingSkills.length === 0 ? 100 * estimate.totalEhp / hoursOnline : null;
         return {name:p.name,slug:p.slug,total:estimate.totalEhp,gained:estimate.gainedEhp,hoursToMax:estimate.hours,skillsMaxed:estimate.skillsMaxed,remainingXp:estimate.remainingXp,hoursOnline,efficiency};
@@ -232,7 +268,8 @@ async function scanRecords(s:Snapshot,limit=3) {
             for(const p of b.candidates.slice(0,limit)) {
                 try{
                     const record=bestHour(await source(`/progress/${p.slug}?range=1&skill=${b.skill}`));
-                    if(record && (!b.record || record.xp>b.record.xp))b.record={...record,name:p.name,slug:p.slug};
+                    if(record && (!b.record || record.xp * performanceFactor(p.slug) >
+                        b.record.xp * performanceFactor(b.record.slug)))b.record={...record,name:p.name,slug:p.slug};
                     b.scanned++;
                 }catch{b.recordErrors++;}
             }
@@ -273,10 +310,11 @@ function saveAllTime(){
     try{mkdirSync(cacheDir,{recursive:true});writeFileSync(allTimeFile+'.tmp',JSON.stringify(allTime));renameSync(allTimeFile+'.tmp',allTimeFile);}
     catch(error){console.warn('All-time XP scan could not be saved:',error instanceof Error?error.message:String(error));}
 }
-export function topFiveHours(players:Pick<AllTimeCandidate,'name'|'slug'|'skill'|'best'>[],skill:string){
-    return players.filter(p=>p.skill===skill&&p.best!==null&&p.best.xp>0)
-        .sort((a,b)=>b.best!.xp-a.best!.xp||a.slug.localeCompare(b.slug)).slice(0,5)
-        .map(p=>({name:p.name,slug:p.slug,...p.best!}));
+export type HourCandidate = Pick<AllTimeCandidate,'name'|'slug'|'skill'|'best'>;
+export function topFiveHours(players:HourCandidate[],skill:string){
+    return players.flatMap(p=>p.skill===skill&&p.best!==null&&p.best.xp>0
+        ? [{name:p.name,slug:p.slug,...publishHour(p.best,p.slug)!}] : [])
+        .sort((a,b)=>b.xp-a.xp||a.slug.localeCompare(b.slug)).slice(0,5);
 }
 export function topFiveMedian(rates:number[]):number|null {
     const five=rates.filter(r=>Number.isFinite(r)&&r>0).sort((a,b)=>b-a).slice(0,5);
@@ -295,18 +333,24 @@ export function estimateTimeToMax(skills:Stat[],rates:Record<string,number|null>
     const knownHours=rows.reduce((n,s)=>n+(s.hoursTo99??0),0);
     return {targetXp:MAX_SKILL_XP,hours:missingSkills.length?null:knownHours,knownHours,missingSkills,skillsMaxed:rows.filter(s=>s.remainingXp===0).length,remainingXp:rows.reduce((n,s)=>n+s.remainingXp,0),skills:rows};
 }
-export function joinHistoryEdges(edges:Record<string,HistoryEdges>,day:string,chart:{points:XpPoint[];tolerance:number}):RecordHour|null {
-    let best=bestHourPoints(chart.points,chart.tolerance);
+export function historyWindows(edges:Record<string,HistoryEdges>,day:string,chart:{points:XpPoint[];tolerance:number}):RecordHour[] {
+    const records:RecordHour[]=[];
+    const best=bestHourPoints(chart.points,chart.tolerance);
+    if(best)records.push(best);
     edges[day]={first:chart.points.slice(0,5),last:chart.points.slice(-5),tolerance:chart.tolerance};
     const time=Date.parse(day+'T00:00:00Z');
     for(const neighbour of [dateKey(time-DAY),dateKey(time+DAY)]){
         const other=edges[neighbour];if(!other)continue;
         const points=[...other.first,...other.last,...chart.points.slice(0,5),...chart.points.slice(-5)]
             .sort((a,b)=>a.t-b.t).filter((p,i,a)=>i===0||Math.abs(p.t-a[i-1].t)>1000);
-        const across=bestHourPoints(points,Math.max(other.tolerance,chart.tolerance));
-        if(across&&(!best||across.xp>best.xp))best=across;
+        const boundary=Math.max(time,Date.parse(neighbour+'T00:00:00Z'));
+        const across=bestHourPoints(points,Math.max(other.tolerance,chart.tolerance),boundary);
+        if(across)records.push(across);
     }
-    return best;
+    return records;
+}
+export function joinHistoryEdges(...args:Parameters<typeof historyWindows>):RecordHour|null {
+    return historyWindows(...args).reduce<RecordHour|null>((best,record)=>!best||record.xp>best.xp?record:best,null);
 }
 export function scanProgress(job:Pick<AllTimeScan,'players'|'discoveredSkills'|'complete'>){
     const historiesIndexed=job.players.filter(p=>p.days!==null).length,historiesTotal=job.players.length;
@@ -319,14 +363,15 @@ export function scanProgress(job:Pick<AllTimeScan,'players'|'discoveredSkills'|'
     const percent=job.complete?100:total?Math.max(0,Math.min(99.9,current/total*100)):0;
     return {stage,label,current,total,percent,checkedDays,totalDays,historiesIndexed,historiesTotal};
 }
-function allTimeStatus(){
-    if(!allTime)return {running:false,complete:false,phase:'Not scanned yet',boards:[],scannedDays:0,playerCount:0,discoveredSkills:0,error:null};
-    return {running:allTime.running,complete:allTime.complete,phase:allTime.phase,error:allTime.error,startedAt:allTime.startedAt,updatedAt:allTime.updatedAt,scannedDays:allTime.scannedDays,unavailableDays:allTime.unavailableDays,playerCount:allTime.players.length,discoveredSkills:allTime.discoveredSkills,overallPlayers:allTime.overallPlayers??[],progress:scanProgress(allTime),
-        boards:SKILLS.map(skill=>{
+export function allTimeStatus(bestHours: HourCandidate[] | undefined = allTime?.players){
+    if(!allTime || !bestHours)return {running:false,complete:false,phase:'Not scanned yet',boards:[],scoreboard:[],scannedDays:0,playerCount:0,discoveredSkills:0,error:null};
+    const boards=SKILLS.map(skill=>{
             const players=allTime!.players.filter(p=>p.skill===skill);
-            const leaders=topFiveHours(players,skill);
+            const leaders=topFiveHours(bestHours,skill);
             return {skill,leaders,referenceRate:trackerRate(skill,MAX_SKILL_XP),observedMedian:topFiveMedian(leaders.map(p=>p.xp)),referenceSample:leaders.length,players:players.length,overallPlayers:(allTime!.overallPlayers??[]).filter(p=>players.some(c=>c.slug===p.slug)).length,scannedDays:players.reduce((n,p)=>n+p.next,0),totalDays:players.reduce((n,p)=>n+(p.days?.length??0),0),historiesRead:players.filter(p=>p.days!==null).length};
-        })};
+        });
+    return {running:allTime.running,complete:allTime.complete,phase:allTime.phase,error:allTime.error,startedAt:allTime.startedAt,updatedAt:allTime.updatedAt,scannedDays:allTime.scannedDays,unavailableDays:allTime.unavailableDays,playerCount:allTime.players.length,discoveredSkills:allTime.discoveredSkills,overallPlayers:allTime.overallPlayers??[],progress:scanProgress(allTime),
+        boards,scoreboard:scoreHourlyRecords(boards).slice(0,10)};
 }
 async function runAllTimeScan(){
     const job=allTime!;job.running=true;job.error=null;pauseAllTime=false;
@@ -401,13 +446,12 @@ export async function handleXpRoute(req:Request):Promise<Response> {
             const name=url.searchParams.get('name')??'';
             if(!/^[a-z0-9_]{1,12}$/.test(cleanName(name)))return reply({error:'Use a character name of 1–12 letters, numbers or spaces.'},400);
             const player=await character(name,range);
-            const estimate=trackerEstimate(player.skills);
-            return reply({...player,timeToMax:estimate,referenceRates:Object.fromEntries(estimate.skills.map(s=>[s.skill,s.referenceRate])),referenceSource:RATE_SOURCE,referenceProvisional:false});
+            return reply(publishCharacter(player));
         }
         if(url.pathname==='/api/xp/hour'&&req.method==='GET') {
             const name=cleanName(url.searchParams.get('name')??''),skill=url.searchParams.get('skill')??'';
             if(!/^[a-z0-9_]{1,12}$/.test(name)||!SKILLS.includes(skill as typeof SKILLS[number]))return reply({error:'Invalid character or skill.'},400);
-            return reply({record:bestHour(await source(`/progress/${name}?range=1&skill=${skill}`)),fetchedAt:Date.now()});
+            return reply({record:publishHour(bestHour(await source(`/progress/${name}?range=1&skill=${skill}`)),name),fetchedAt:Date.now()});
         }
         if(!['/api/xp/overview','/api/xp/refresh','/api/xp/records'].includes(url.pathname))return reply({error:'Not found'},404);
         let s=snapshots.get(range);
@@ -422,6 +466,10 @@ export async function handleXpRoute(req:Request):Promise<Response> {
             void scanRecords(s,10);
         }
         const rates=efficiencyRateMap();
-        return reply({...s,players:undefined,boards:s.boards.map(b=>({...b,baseline:rates[b.skill],methods:trackerMethods(b.skill),leaders:b.leaders.map(p=>({...p,...trackerSkill(b.skill,p.xp,p.gains)})),referenceKind:'2004tracker'})),...rankPlayers(s.players),playerCount:s.players.length,verified:false,unseenUpperBound:null,referenceSource:RATE_SOURCE,referenceProvisional:false});
+        const boards=s.boards.map(b=>({...b, baseline:rates[b.skill], methods:trackerMethods(b.skill),
+            leaders:b.leaders.map(p=>({...adjustedActivity(p,p.slug),...adjustedTraining(trackerSkill(b.skill,p.xp,p.gains),p.slug)})),
+            candidates:b.candidates.map(p=>adjustedActivity(p,p.slug)).sort((a,b)=>(b.rate??0)-(a.rate??0)),
+            record:b.record ? publishHour(b.record,b.record.slug) : null, referenceKind:'2004tracker'}));
+        return reply({...s,players:undefined,boards,...rankPlayers(s.players),playerCount:s.players.length,verified:false,unseenUpperBound:null,referenceSource:RATE_SOURCE,referenceProvisional:false});
     }catch(error){return reply({error:error instanceof Error?error.message:String(error)},502);}
 }

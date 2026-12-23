@@ -1,8 +1,13 @@
+import {snapshotApi} from './snapshot-api.js';
+
 const palette=['#c6e58b','#8bd9df','#e5b58b','#b6a1ef','#f294a6','#91b9f7','#ddd18a','#92d4b1','#d7a5d1','#b3c1cb'];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const format=(v,kind)=>kind==='closest'?v.toLocaleString('en-GB',{maximumFractionDigits:1})+' h':v+' pts';
+const format=(v,kind)=>kind==='closest'?v.toLocaleString('en-GB',{maximumFractionDigits:1})+' h':v.toLocaleString('en-GB',{maximumFractionDigits:2})+' pts';
 const shortDate=s=>new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+const resizeListeners=new WeakMap();
 export function renderHistory(target,data,kind){
+ const previous=resizeListeners.get(target);
+ if(previous)window.removeEventListener('resize',previous);
  const dates=data.dates,series=new Map();
  data.days.forEach(d=>d[kind].forEach(p=>{if(!series.has(p.slug))series.set(p.slug,{name:p.name,slug:p.slug});}));
  const players=[...series.values()],shown=new Set(players.map(p=>p.slug));
@@ -54,16 +59,22 @@ export function renderHistory(target,data,kind){
   plot.innerHTML=svg+'</svg>';
   plot.querySelectorAll('circle').forEach(p=>{const show=()=>tooltip.textContent=p.dataset.label;p.addEventListener('focus',show);p.addEventListener('pointerenter',show);});
  }
- window.addEventListener('resize',draw);draw();inspect();
+ resizeListeners.set(target,draw);window.addEventListener('resize',draw);draw();inspect();
 }
-async function start(){
+let loadVersion=0;
+export async function reloadHistory(){
+ const version=++loadVersion;
  try{
-  const response=await fetch('./data/history.json',{cache:'no-store'});
-  if(!response.ok)throw new Error('History snapshot is unavailable.');
-  const data=await response.json();
+  const data=await snapshotApi('history');
+  if(version!==loadVersion)return;
   if(data.version!==1)throw new Error('Unsupported history format. Reload the page.');
   renderHistory(document.querySelector('#max-history'),data,'closest');
   renderHistory(document.querySelector('#points-history'),data,'points');
- }catch(error){for(const id of ['max-history','points-history']){const el=document.getElementById(id);if(el)el.textContent=error.message;}}
+ }catch(error){
+  if(version!==loadVersion)return;
+  for(const id of ['max-history','points-history']){
+   const el=document.getElementById(id);
+   if(el&&!resizeListeners.has(el))el.textContent=error.message;
+  }
+ }
 }
-if(typeof document!=='undefined')start();

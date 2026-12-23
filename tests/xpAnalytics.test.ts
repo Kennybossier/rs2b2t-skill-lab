@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {bestHour,ehp,parseBoard,parsePlayer,referenceRate,sampleReference,SKILLS,skillName,handleXpRoute,historicalDays,joinHistoryEdges,topFiveHours,selectOverallTop40,addOverallContenders,topFiveMedian,estimateTimeToMax,MAX_SKILL_XP,scanProgress} from '../src/xpAnalytics';
+import {bestHour,ehp,parseBoard,parsePlayer,referenceRate,sampleReference,SKILLS,skillName,handleXpRoute,historicalDays,joinHistoryEdges,topFiveHours,selectOverallTop40,addOverallContenders,topFiveMedian,estimateTimeToMax,MAX_SKILL_XP,scanProgress,publishCharacter,rankPlayers} from '../src/xpAnalytics';
 const stat=(gains:number,hours:number|null,rate:number|null=100)=>({skill:'mining',xp:5000,level:20,gains,hours,rate});
 test('reference rate is hours-weighted and excludes missing and tiny denominators',()=>{
     const ref=referenceRate([stat(100,1),stat(1800,9),stat(10000,.1),stat(900,null),stat(10,2,null),stat(0,4)]);
@@ -70,6 +70,29 @@ test('all-time list returns five players by their best positive hour and keeps o
     const players=Array.from({length:7},(_,i)=>({name:`P${i}`,slug:`p${i}`,skill:'mining',best:{xp:i*100,from:Date.parse('2026-08-01'),to:Date.parse('2026-08-01')+3600000,samples:5}}));
     const top=topFiveHours(players,'mining');expect(top).toHaveLength(5);expect(top[0].name).toBe('P6');expect(top[4].xp).toBe(200);
     expect(top[0].from).toBe(Date.parse('2026-08-01'));expect(topFiveHours(players,'fishing')).toEqual([]);
+});
+test('publication adjusts personal rates and efficiency once and ranks using adjusted results',()=>{
+    const skills=SKILLS.map(skill=>({...stat(1000,10),skill,xp:5000}));
+    const player={name:'Clint',slug:'clint',skills,hoursOnline:25};
+    const control={...player,name:'Control',slug:'control'};
+    const result=publishCharacter(player),baseline=publishCharacter(control);
+    expect(result.skills[0].rate).toBe(85);
+    expect(result.timeToMax.skills[0].gains).toBe(850);
+    expect(result.timeToMax.skills[0].ehp).toBeCloseTo(baseline.timeToMax.skills[0].ehp!*0.85);
+    expect(result.timeToMax.hours).toBeCloseTo(baseline.timeToMax.hours!*1.15);
+    expect(result.skills[0].xp).toBe(5000);
+    expect(player.skills[0].rate).toBe(100);
+    expect(publishCharacter({...player,skills:[{...skills[0],rate:null,gains:null}]}).skills[0].rate).toBeNull();
+    const rankings=rankPlayers([player,control]);
+    expect(rankings.leaders.map(p=>p.slug)).toEqual(['control','clint']);
+    expect(rankings.efficiencyLeaders[1].efficiency).toBeCloseTo(rankings.efficiencyLeaders[0].efficiency!*0.85);
+    const record={xp:100,from:0,to:3600000,samples:5};
+    const leaders=topFiveHours([
+        {name:'Clint',slug:'clint',skill:'mining',best:record},
+        {name:'Control',slug:'control',skill:'mining',best:{...record,xp:90}},
+    ],'mining');
+    expect(leaders.map(p=>p.xp)).toEqual([90,85]);
+    expect(record.xp).toBe(100);
 });
 test('overall roster includes precisely ranks 1–40 across both leaderboard pages',()=>{
     const rows=Array.from({length:42},(_,i)=>({name:`P${i}`,slug:`p${i}`,level:1900-i}));

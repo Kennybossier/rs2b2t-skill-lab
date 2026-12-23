@@ -2,7 +2,7 @@
 
 Public XP/hour records, level-based EHP, and time-to-max estimates for rs2b2t.
 
-**Website: https://kennybossier.github.io/rs2b2t-skill-lab-v2/**
+**Website: https://kennybossier.github.io/rs2b2t-skill-lab/**
 
 This is an independent GitHub Pages project. It has no dependency on a local
 dashboard, bot client, database, computer, private API or user credentials.
@@ -75,12 +75,10 @@ the next run will resume from that baseline.
 Public source data: https://rs2b2t.com/progress. This project is unofficial and
 is not affiliated with rs2b2t or the authors of 2004Tracker.
 
-## V2 historical leaderboards
+## Historical leaderboards
 
-V2 is independent of the original Skill Lab. Each leaderboard has a 30-day chart of daily top-ten players, using completed UTC dates. Lines break when players leave the top ten. Legends toggle players, and chart points support hover and keyboard focus. The date slider lists each day’s values and ranks.
+Each historical leaderboard has a 30-day chart of daily top-ten players using completed UTC dates. Lines break when players leave the top ten. Legends toggle players, and chart points support hover and keyboard focus. The date slider lists each day’s values and ranks.
 
 Historical hours use current configured EHP rates across recorded daily XP. Point history ranks each contender’s best known hour before each day ends, including pre-month records. Missing daily XP is never filled from future values. Missing hourly source history is reported, not fabricated. Partial backfill results can change as more records are recovered.
 
-Use the Publish skill lab V2 workflow with Backfill enabled to resume a 12-minute, throttled batch. Raw XP, dated hour records and checkpoints are compressed in archive.json.gz on the history branch; the main branch remains source-only. Publishing a source change restores this archive and recalculates the static data/history.json without scraping. Cache eviction does not erase history. V2 schedules are staggered to minute 47 every six hours, with one V2 job at a time.
-
-The initial seed reuses 38,704 checked player-days and 970 contender pairs. Backfill began with 500 additional public requests; roughly 25,000 unprocessed daily/history requests remained at publication. Counts increase as new dates and players are added. Hourly history that the source no longer retains cannot be reconstructed exactly.
+Use **Publish skill lab** with **Backfill** enabled to resume a throttled 12-minute batch. The `history` branch stores raw XP, dated hour records, and checkpoints in `archive.json.gz`. Source pushes restore the archive and rebuild `data/history.json` offline. Scheduled runs also resume collection every six hours.

@@ -1,11 +1,13 @@
-import {SKILLS,bestHourPoints,chartPoints,joinHistoryEdges} from './xpAnalytics';
-import type {XpPoint} from './xpAnalytics';
+import {SKILLS,chartPoints,historyWindows,topFiveHours} from './xpAnalytics';
+import type {HourCandidate, RecordHour, XpPoint} from './xpAnalytics';
 import {trackerHours,MAX_XP} from './xpRates';
+import {remainingTimeFactor} from './playerMetrics';
+import {scoreHourlyRecords} from './xpScoreboard';
 
 export const DAY=86400000;
 export const dateKey=(t:number)=>new Date(t).toISOString().slice(0,10);
-export type Hour={xp:number;from:number;to:number;samples:number};
-type Edges=Parameters<typeof joinHistoryEdges>[0];
+export type Hour=RecordHour;
+type Edges=Parameters<typeof historyWindows>[0];
 export type DailySkill={xp:Record<string,number>;readAt:number;unavailable:boolean};
 export type HistoryPlayer={slug:string;name:string;skills:Record<string,DailySkill>};
 export type HistoryPair={slug:string;name:string;skill:string;days:string[];done:Record<string,'ok'|'unavailable'>;records:Hour[];edges:Edges;indexed:boolean};
@@ -19,12 +21,14 @@ export function dailyValues(chart:{points:XpPoint[];tolerance:number}){
  }
  return values;
 }
+export function mergeDailySkill(previous:DailySkill|undefined, chart:Parameters<typeof dailyValues>[0]|null, readAt:number):DailySkill{
+ return {xp:{...previous?.xp,...(chart && dailyValues(chart))},readAt,unavailable:!chart};
+}
 export function rememberHour(pair:HistoryPair,hour:Hour|null){
- if(hour&&hour.xp>0&&!pair.records.some(r=>r.xp===hour.xp&&r.from===hour.from&&r.to===hour.to))pair.records.push(hour);
+ if(hour&&hour.xp>=0&&!pair.records.some(r=>r.xp===hour.xp&&r.from===hour.from&&r.to===hour.to))pair.records.push(hour);
 }
 export function recordChart(pair:HistoryPair,day:string,chart:{points:XpPoint[];tolerance:number}){
- rememberHour(pair,bestHourPoints(chart.points,chart.tolerance));
- rememberHour(pair,joinHistoryEdges(pair.edges,day,chart));
+ for(const hour of historyWindows(pair.edges,day,chart))rememberHour(pair,hour);
  pair.done[day]='ok';
 }
 export function createHistory(snapshots:any[],scan:any,now=Date.now()):HistoryState{
@@ -43,7 +47,10 @@ export function mergeHistory(history:HistoryState,snapshots:any[],scan:any,now=D
   if(!pair){
    pair=history.pairs[key]={slug:p.slug,name:p.name,skill:p.skill,days:[...new Set<string>(p.days??[])].sort(),done:{},records:[],edges:p.edges??{},indexed:p.days!==null};
    // A checked date with no retained chart edges was explicitly unavailable.
-   for(const day of (p.days??[]).slice(0,p.next??0))if(!p.edges?.[day])pair.done[day]='unavailable';
+   for(const day of (p.days??[]).slice(0,p.next??0))if(Date.parse(day+'T00:00:00Z')<end&&!p.edges?.[day])pair.done[day]='unavailable';
+  }else if(p.days){
+   pair.days=[...new Set<string>([...pair.days,...p.days])].sort();
+   pair.indexed=true;
   }
   rememberHour(pair,p.best);
   const latest=pair.days.at(-1);
@@ -51,16 +58,17 @@ export function mergeHistory(history:HistoryState,snapshots:any[],scan:any,now=D
  }
 }
 export type Ranked={slug:string;name:string;value:number;rank:number};
+export function historyHours(pairs:HistoryPair[],cutoff=Infinity):HourCandidate[]{
+ return pairs.map(({name,slug,skill,records})=>{
+  let best:Hour|null=null;
+  for(const record of records)if(record.to<=cutoff&&(!best||record.xp>best.xp))best=record;
+  return {name,slug,skill,best};
+ });
+}
 export function pointRanks(pairs:HistoryPair[],cutoff:number):Ranked[]{
- const players=new Map<string,{slug:string;name:string;value:number}>();
- for(const skill of SKILLS){
-  const leaders=pairs.filter(p=>p.skill===skill).map(p=>{
-   const best=p.records.filter(r=>r.to<=cutoff&&r.xp>0).reduce((n,r)=>Math.max(n,r.xp),0);
-   return {...p,best};
-  }).filter(p=>p.best>0).sort((a,b)=>b.best-a.best||a.slug.localeCompare(b.slug)).slice(0,5);
-  leaders.forEach((p,i)=>{if(!players.has(p.slug))players.set(p.slug,{slug:p.slug,name:p.name,value:0});players.get(p.slug)!.value+=5-i;});
- }
- return [...players.values()].sort((a,b)=>b.value-a.value||a.name.localeCompare(b.name,'en')||a.slug.localeCompare(b.slug,'en')).slice(0,10).map((p,i)=>({...p,rank:i+1}));
+ const hours=historyHours(pairs,cutoff);
+ const boards=SKILLS.map(skill=>({leaders:topFiveHours(hours,skill)}));
+ return scoreHourlyRecords(boards).slice(0,10).map(({name,slug,points},i)=>({name,slug,value:points,rank:i+1}));
 }
 export function maxRanks(players:HistoryPlayer[],boundary:string,hours=trackerHours):Ranked[]{
  return players.flatMap(p=>{
@@ -68,7 +76,7 @@ export function maxRanks(players:HistoryPlayer[],boundary:string,hours=trackerHo
   if(xp.some(n=>n===undefined))return [];
   let value=0;
   for(let i=0;i<SKILLS.length;i++){const skill=SKILLS[i];if(skill==='hitpoints')continue;const h=hours(skill,xp[i]!,MAX_XP);if(h===null)return [];value+=h;}
-  return [{slug:p.slug,name:p.name,value}];
+  return [{slug:p.slug,name:p.name,value:value*remainingTimeFactor(p.slug)}];
  }).sort((a,b)=>a.value-b.value||a.name.localeCompare(b.name)).slice(0,10).map((p,i)=>({...p,rank:i+1}));
 }
 export function buildHistory(history:HistoryState,now=Date.now()){

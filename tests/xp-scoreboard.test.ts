@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {scoreHourlyRecords} from '../public/xp-scoreboard.js';
+import {scoreHourlyRecords} from '../src/xpScoreboard';
 
 test('scores all skill boards by placement, aggregates by player, and breaks total ties by name',()=>{
     const player=(name:string)=>({name,slug:name.toLowerCase()});

@@ -1,9 +1,9 @@
-name: Publish skill lab V2
+name: Publish skill lab
 on:
   push:
     branches: [main]
   schedule:
-    - cron: '47 */6 * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       refresh:
@@ -21,7 +21,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: skill-lab-v2-pages
+  group: skill-lab-pages
   cancel-in-progress: false
 
 jobs:
@@ -60,6 +60,7 @@ jobs:
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh)
         run: bun run scripts/backfill-playtime.ts
       - run: bun run build
+      - run: bun run scripts/verify-build.ts
       - name: Save durable leaderboard history
         if: always() && steps.history-restore.outcome == 'success'
         run: bun run scripts/history-store.ts save

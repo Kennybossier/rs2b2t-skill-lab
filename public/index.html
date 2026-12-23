@@ -1,9 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>V2 · rs2b2t · XP & Time to Max</title><link rel="stylesheet" href="./xp.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>rs2b2t · XP & Time to Max</title><link rel="stylesheet" href="./xp.css"><link rel="stylesheet" href="./history.css"></head>
 <body>
-<link rel="stylesheet" href="./history.css">
-<header><a class="brand" href="./"><span class="brand-mark">↗</span> rs2b2t <span class="muted">/ skill lab V2</span></a><nav><a href="https://github.com/Kennybossier/rs2b2t-skill-lab-v2" target="_blank" rel="noreferrer">GitHub ↗</a><a href="https://rs2b2t.com/progress" target="_blank" rel="noreferrer">Source ↗</a></nav></header>
+<header><a class="brand" href="./"><span class="brand-mark">↗</span> rs2b2t <span class="muted">/ skill lab</span></a><nav><a href="https://github.com/Kennybossier/rs2b2t-skill-lab" target="_blank" rel="noreferrer">GitHub ↗</a><a href="https://rs2b2t.com/progress" target="_blank" rel="noreferrer">Source ↗</a></nav></header>
 <main>
 <div class="intro"><div><div class="eyebrow">SERVER TRAINING INTELLIGENCE</div><h1>Make every hour count.</h1><p>Find your pace. Plan your road to all 99s.</p></div><div class="period"><label for="range">Activity window</label><select id="range"><option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select></div></div>
 <section class="search-panel" aria-label="Character search"><form id="search"><label for="name">Character lookup</label><div class="search-row"><input id="name" type="search" placeholder="Enter a character name…" maxlength="12" autocomplete="off" list="characters" required><button class="primary" type="submit">Look up character <span>↗</span></button></div><datalist id="characters"></datalist></form><p>Search published characters · all 19 skills<br><span class="muted">Time to max using 2004Tracker rates</span></p></section>
@@ -34,5 +33,5 @@
 <p class="small muted">Reference rates come from 2004Tracker. Cards show the final training rate; expand a card for all level bands. Observed top-five hourly records remain below for comparison.</p>
 <div id="skills" class="skill-grid"></div>
 <footer>Public snapshots · refreshed by GitHub Actions every 6 hours · <span id="updated">waiting for data</span></footer>
-</main><script type="module" src="./xp.js"></script><script type="module" src="./history-chart.js"></script>
+</main><script type="module" src="./xp.js"></script>
 </body></html>

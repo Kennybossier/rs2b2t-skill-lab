@@ -1,6 +1,6 @@
 import {loadHistory,saveHistory} from './history-state';
 import {SKILLS,source,chartPoints,historicalDays,parsePlayer} from '../src/xpAnalytics';
-import {dailyValues,dateKey,DAY,recordChart,buildHistory} from '../src/leaderboardHistory';
+import {mergeDailySkill,dateKey,DAY,recordChart,buildHistory} from '../src/leaderboardHistory';
 const history=await loadHistory(),players=Object.values(history.players),pairs=Object.values(history.pairs);
 const deadline=Date.now()+Number(process.env.HISTORY_MINUTES??'8')*60_000;
 const today=dateKey(Date.now()),yesterday=dateKey(Date.parse(today+'T00:00:00Z')-DAY);
@@ -24,7 +24,7 @@ while(Date.now()<deadline){
    const html=await source(`/progress/${p.slug}?range=all&skill=${skill}`);
    const chart=chartPoints(html,'day');
    if(!chart)parsePlayer(html,p.slug);
-   p.skills[skill]={xp:chart?dailyValues(chart):{},readAt:Date.now(),unavailable:!chart};
+   p.skills[skill]=mergeDailySkill(p.skills[skill],chart,Date.now());
   }else if(hourly){
    const {pair,day}=hourly;
    if(day===null){

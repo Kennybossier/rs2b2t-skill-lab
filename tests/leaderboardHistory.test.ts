@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {monthDates,dailyValues,maxRanks,pointRanks,createHistory,mergeHistory,recordChart,rememberHour,buildHistory} from '../src/leaderboardHistory';
+import {monthDates,dailyValues,mergeDailySkill,maxRanks,pointRanks,createHistory,mergeHistory,recordChart,rememberHour,buildHistory} from '../src/leaderboardHistory';
 import type {HistoryPair,HistoryPlayer} from '../src/leaderboardHistory';
 import {SKILLS} from '../src/xpAnalytics';
 import {MAX_XP} from '../src/xpRates';
@@ -13,6 +13,12 @@ test('30 completed days use UTC boundaries, including around daylight-saving cha
 test('daily XP accepts only observed midnight values within source rounding tolerance',()=>{
  const t=Date.parse('2026-11-17T00:00:00Z');
  expect(dailyValues({points:[{t:t-60000,xp:100},{t:t+86400000+60000,xp:200},{t:t+43200000,xp:150}],tolerance:120000})).toEqual({'2026-11-17':100,'2026-11-18':200});
+});
+test('daily refresh preserves prior observations when a chart is missing or its source window slides',()=>{
+ const previous={xp:{'2026-11-17':100,'2026-11-18':200},readAt:1,unavailable:false};
+ expect(mergeDailySkill(previous,null,2)).toEqual({xp:previous.xp,readAt:2,unavailable:true});
+ const points=[{t:Date.parse('2026-11-18'),xp:225},{t:Date.parse('2026-11-19'),xp:300}];
+ expect(mergeDailySkill(previous,{points,tolerance:1000},3).xp).toEqual({'2026-11-17':100,'2026-11-18':225,'2026-11-19':300});
 });
 test('daily max ranks require all skills, use current rates and exclude extra Hitpoints time',()=>{
  const a=player('a',MAX_XP-100),b=player('b',MAX_XP-200),missing=player('missing',MAX_XP);delete missing.skills.prayer;
@@ -32,6 +38,14 @@ test('points include pre-month records, exclude future records and aggregate acr
  expect(pointRanks([a,b],Date.parse('2026-11-20T00:00:00Z'))[0].slug).toBe('a');
  expect(pointRanks([pair('z'),pair('b','mining')],Date.now()).map(p=>p.slug)).toEqual(['b','z']);
 });
+test('historical ranks use the same adjusted measures as the current leaderboards',()=>{
+ const boundary='2026-11-18';
+ const rank=maxRanks([player('clint',MAX_XP-100),player('other',MAX_XP-110)],boundary,(_s,from,to)=>(to-from)/100);
+ expect(rank.map(r=>r.slug)).toEqual(['other','clint']);
+ expect(rank[1].value).toBeCloseTo(18*1.15);
+ const results=pointRanks([pair('clint'),pair('other','attack',[hour(90,'2026-10-01T12:00:00Z')])],Date.parse(boundary));
+ expect(results.map(r=>[r.slug,r.value])).toEqual([['other',5],['clint',3.4]]);
+});
 test('cross-midnight records count on their finish day, in either collection order',()=>{
  const make=(t:string,xp:number)=>({t:Date.parse(t),xp});
  const first={points:[make('2026-11-16T23:30:00Z',0),make('2026-11-16T23:45:00Z',100)],tolerance:1000};
@@ -44,6 +58,19 @@ test('cross-midnight records count on their finish day, in either collection ord
   expect(pointRanks([p],Date.parse('2026-11-18T00:00:00Z'))[0].value).toBe(5);
   expect(p.records[0].xp).toBe(400);
  }
+});
+test('filling a day between two checked days retains both midnight windows',()=>{
+ const p=pair('a','attack',[]);
+ const chart=(samples:[string,number][])=>({
+  points:samples.map(([time,xp])=>({t:Date.parse(time+'Z'),xp})),
+  tolerance:1000,
+ });
+ recordChart(p,'2026-11-16',chart([['2026-11-16T23:30:00',0],['2026-11-16T23:45:00',100]]));
+ recordChart(p,'2026-11-18',chart([['2026-11-18T00:00:00',1000],['2026-11-18T00:30:00',2000]]));
+ recordChart(p,'2026-11-17',chart([
+  ['2026-11-17T00:00:00',200],['2026-11-17T00:30:00',300],['2026-11-17T23:30:00',500],
+ ]));
+ expect(p.records.map(r=>r.xp)).toEqual([300,1500]);
 });
 test('resume preserves daily records, completed tasks and seed anchors without duplicates',()=>{
  const scan={players:[{slug:'a',name:'A',skill:'attack',days:['2026-11-16'],next:1,best:hour(100,'2026-11-16T12:00:00Z'),edges:{}}]};

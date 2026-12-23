@@ -1,4 +1,4 @@
-import {scoreHourlyRecords} from './xp-scoreboard.js';
+import {reloadHistory} from './history-chart.js';
 
 const $ = s => document.querySelector(s);
 const fmt = (n,d=0) => n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-GB',{maximumFractionDigits:d,minimumFractionDigits:d});
@@ -6,7 +6,7 @@ const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const title = s => s === 'runecraft' ? 'Runecrafting' : s[0].toUpperCase()+s.slice(1);
 const skills = ['attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','runecraft'];
 const initials = ['AT','DE','ST','HP','RA','PR','MA','CO','WC','FL','FI','FM','CR','SM','MI','HE','AG','TH','RC'];
-let snapshot=null,player=null,range='7',pollTimer,searchVersion=0,allTime=null;
+let snapshot=null,player=null,range='7',pollTimer,pollVersion=0,searchVersion=0,selectedName='',allTime=null;
 const hours=new Map();
 const link = p => `<button class="player-link" data-player="${esc(p.slug)}">${esc(p.name)}</button>`;
 const windowTime = r => `${new Date(r.from).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'UTC'})}–${new Date(r.to).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'UTC'})} UTC`;
@@ -47,8 +47,8 @@ function render() {
     $('#efficiency-leaders').innerHTML=efficiencyLeaders.length
         ? tableRows(efficiencyLeaders.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td>${fmt(p.total,1)}</td><td>${fmt(p.hoursOnline,1)}</td><td class="ehp">${fmtEfficiency(p)}</td></tr>`),['#','Character','EHP earned','Hours online','Efficiency'])
         : '<p class="muted">Waiting for a published snapshot with playtime.</p>';
-    const scores=scoreHourlyRecords(allTime?.boards??[]).slice(0,10);
-    $('#xp-scoreboard').innerHTML=scores.length?tableRows(scores.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td class="ehp">${p.points}</td></tr>`),['#','Character','Points']):'<p class="muted">No hourly records in this snapshot yet.</p>';
+    const scores=allTime?.scoreboard??[];
+    $('#xp-scoreboard').innerHTML=scores.length?tableRows(scores.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td class="ehp">${p.points.toLocaleString('en-GB',{maximumFractionDigits:2})}</td></tr>`),['#','Character','Points']):'<p class="muted">No hourly records in this snapshot yet.</p>';
     const expanded=new Set([...document.querySelectorAll('.skill-card details[open]')].map(d=>d.closest('article').dataset.skill));
     $('#skills').innerHTML=skills.map((skill,i)=>{
         const b=snapshot.boards.find(b=>b.skill===skill),history=allTime?.boards?.find(b=>b.skill===skill),rate=getReference(skill);
@@ -80,32 +80,47 @@ function renderPlayer() {
 
 function filterSkills(){const query=$('#skill-filter').value.trim().toLowerCase();document.querySelectorAll('.skill-card').forEach(el=>el.hidden=!title(el.dataset.skill).toLowerCase().includes(query));}
 async function poll() {
-    clearTimeout(pollTimer);const requestedRange=range;
-    try{const [data,records]=await Promise.all([api('overview'),api('alltime')]);if(requestedRange!==range)return;snapshot=data;allTime=records;render();}
-    catch(e){$('#status').textContent=e.message;}
-    pollTimer=setTimeout(poll,snapshot?.running||snapshot?.recordsRunning||allTime?.running?2500:30000);
+    clearTimeout(pollTimer);const version=++pollVersion;
+    try{const [data,records]=await Promise.all([api('overview'),api('alltime')]);if(version!==pollVersion)return;snapshot=data;allTime=records;render();}
+    catch(e){if(version===pollVersion)$('#status').textContent=e.message;}
+    if(version===pollVersion)pollTimer=setTimeout(poll,snapshot?.running||snapshot?.recordsRunning||allTime?.running?2500:30000);
 }
 async function search(name) {
     const version=++searchVersion;
+    selectedName=name;
     $('#notice').textContent=`Looking up ${name}…`;
     try{
         const data=await api(`character?name=${encodeURIComponent(name)}`);
         if(version!==searchVersion)return;
-        player=data;$('#name').value=data.name;$('#notice').textContent='';renderPlayer();
+        player=data;selectedName=data.name;$('#name').value=data.name;$('#notice').textContent='';renderPlayer();
         history.replaceState(null,'',`?name=${encodeURIComponent(data.name)}&range=${range}`);
         $('#character').scrollIntoView({behavior:'smooth',block:'start'});
     }catch(e){if(version===searchVersion)$('#notice').textContent=e.message;}
 }
 $('#search').addEventListener('submit',e=>{e.preventDefault();search($('#name').value);});
-$('#range').addEventListener('change',()=>{range=$('#range').value;searchVersion++;snapshot=null;$('#status').textContent='Loading reference window…';$('#skills').innerHTML='';$('#totals').textContent='Loading…';if(player)search(player.name);poll();});
+$('#range').addEventListener('change',()=>{
+    range=$('#range').value;searchVersion++;snapshot=null;player=null;$('#character').hidden=true;
+    const params=new URLSearchParams({range});if(selectedName)params.set('name',selectedName);
+    history.replaceState(null,'',`?${params}`);
+    $('#status').textContent='Loading reference window…';$('#skills').innerHTML='';$('#totals').textContent='Loading…';
+    if(selectedName)search(selectedName);poll();
+});
 $('#skill-filter').addEventListener('input',filterSkills);
-$('#refresh').addEventListener('click',async()=>{try{$('#refresh').disabled=true;hours.clear();snapshot=await api('refresh','POST');render();if(player)search(player.name);poll();}catch(e){$('#notice').textContent=e.message;$('#refresh').disabled=false;}});
+$('#refresh').addEventListener('click',async()=>{
+    $('#refresh').disabled=true;
+    try{
+        await loadManifest(true);hours.clear();
+        if(selectedName)search(selectedName);
+        await Promise.all([poll(),reloadHistory()]);
+    }catch(e){$('#notice').textContent=e.message;}
+    finally{$('#refresh').disabled=false;}
+});
 $('#records').addEventListener('click',async()=>{try{$('#records').disabled=true;allTime=await api(`alltime?action=${allTime?.complete?'restart':'start'}`,'POST');render();poll();}catch(e){$('#notice').textContent=e.message;$('#records').disabled=false;}});
 $('#alltime-pause').addEventListener('click',async()=>{try{allTime=await api('alltime?action=pause','POST');render();poll();}catch(e){$('#notice').textContent=e.message;}});
 document.addEventListener('click',async e=>{
     const target=e.target.closest('button');if(!target)return;
     if(target.dataset.player)search(target.dataset.player.replace(/_/g,' '));
-    if(target.id==='close-character'){player=null;searchVersion++;$('#character').hidden=true;$('#notice').textContent='';history.replaceState(null,'',`?range=${range}`);}
+    if(target.id==='close-character'){player=null;selectedName='';searchVersion++;$('#character').hidden=true;$('#notice').textContent='';history.replaceState(null,'',`?range=${range}`);}
     if(target.dataset.hour&&player){
         const skill=target.dataset.hour,slug=player.slug,key=`${slug}:${skill}`;
         hours.set(key,'loading');renderPlayer();
@@ -122,5 +137,5 @@ try {
  for(const option of $('#range').options)option.disabled=!manifest.ranges.includes(option.value);
  $('#characters').innerHTML=manifest.characters.map(p=>`<option value="${esc(p.name)}"></option>`).join('');
  $('#snapshot-note').textContent=`Public snapshot: ${new Date(manifest.builtAt).toLocaleString()} · ${manifest.characters.length} searchable characters. Player data dates appear below. Updates run every 6 hours.${manifest.warning?' '+manifest.warning:''}`;
- poll();if(params.get('name'))search(params.get('name'));
+ poll();reloadHistory();if(params.get('name'))search(params.get('name'));
 }catch(error){$('#status').textContent=error.message;}
