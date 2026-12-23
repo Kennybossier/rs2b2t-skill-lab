@@ -1,5 +1,3 @@
-import {performanceFactor} from './playerMetrics';
-
 type Player = {name: string; slug: string};
 
 export function scoreHourlyRecords(boards: {leaders: Player[]}[]) {
@@ -13,7 +11,6 @@ export function scoreHourlyRecords(boards: {leaders: Player[]}[]) {
     }
 
     return [...players.values()]
-        .map(player => ({...player, points: player.points * performanceFactor(player.slug)}))
         .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'en') ||
             a.slug.localeCompare(b.slug, 'en'));
 }

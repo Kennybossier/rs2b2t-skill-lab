@@ -22,7 +22,7 @@ for(const range of manifest.ranges){
 const alltime=await Bun.file('dist/data/alltime.json').json();
 assert.ok(alltime.scannedDays>=31564);assert.equal(alltime.boards.length,19);
 assert.ok(alltime.scoreboard.length>0&&alltime.scoreboard.length<=10);
-assert.ok(alltime.scoreboard.every((p:any,i:number)=>i===0||alltime.scoreboard[i-1].points>=p.points));
+assert.ok(alltime.scoreboard.every((p:any,i:number)=>Number.isInteger(p.points)&&(i===0||alltime.scoreboard[i-1].points>=p.points)));
 const hours=await Bun.file('dist/data/hours.json').json();
 for(const board of alltime.boards)for(const record of board.leaders){
  assert.equal(hours[`${record.slug}:${board.skill}`]?.xp,record.xp);
@@ -32,5 +32,6 @@ assert.equal(history.version,1);assert.equal(history.days.length,30);
 assert.ok(history.coverage.dailyTotal>0);assert.ok(history.coverage.hourlyTotal>0);
 assert.ok(history.days.some((d:any)=>d.points.length>0));
 assert.ok(history.days.every((d:any)=>d.closest.length<=10&&d.points.length<=10));
+assert.ok(history.days.every((d:any)=>d.points.every((p:any)=>Number.isInteger(p.value))));
 assert.ok(html.includes('max-history'));assert.ok(html.includes('points-history'));
 console.log(JSON.stringify({verified:true,characters:manifest.characters.length,ranges:manifest.ranges,scanDays:alltime.scannedDays,historyRequests:history.coverage.requests}));

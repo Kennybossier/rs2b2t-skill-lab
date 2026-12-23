@@ -44,7 +44,7 @@ test('historical ranks use the same adjusted measures as the current leaderboard
  expect(rank.map(r=>r.slug)).toEqual(['other','clint']);
  expect(rank[1].value).toBeCloseTo(18*1.15);
  const results=pointRanks([pair('clint'),pair('other','attack',[hour(90,'2026-10-01T12:00:00Z')])],Date.parse(boundary));
- expect(results.map(r=>[r.slug,r.value])).toEqual([['other',5],['clint',3.4]]);
+ expect(results.map(r=>[r.slug,r.value])).toEqual([['other',5],['clint',4]]);
 });
 test('cross-midnight records count on their finish day, in either collection order',()=>{
  const make=(t:string,xp:number)=>({t:Date.parse(t),xp});

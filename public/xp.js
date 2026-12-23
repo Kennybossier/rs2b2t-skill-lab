@@ -48,7 +48,7 @@ function render() {
         ? tableRows(efficiencyLeaders.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td>${fmt(p.total,1)}</td><td>${fmt(p.hoursOnline,1)}</td><td class="ehp">${fmtEfficiency(p)}</td></tr>`),['#','Character','EHP earned','Hours online','Efficiency'])
         : '<p class="muted">Waiting for a published snapshot with playtime.</p>';
     const scores=allTime?.scoreboard??[];
-    $('#xp-scoreboard').innerHTML=scores.length?tableRows(scores.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td class="ehp">${p.points.toLocaleString('en-GB',{maximumFractionDigits:2})}</td></tr>`),['#','Character','Points']):'<p class="muted">No hourly records in this snapshot yet.</p>';
+    $('#xp-scoreboard').innerHTML=scores.length?tableRows(scores.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td class="ehp">${fmt(p.points)}</td></tr>`),['#','Character','Points']):'<p class="muted">No hourly records in this snapshot yet.</p>';
     const expanded=new Set([...document.querySelectorAll('.skill-card details[open]')].map(d=>d.closest('article').dataset.skill));
     $('#skills').innerHTML=skills.map((skill,i)=>{
         const b=snapshot.boards.find(b=>b.skill===skill),history=allTime?.boards?.find(b=>b.skill===skill),rate=getReference(skill);

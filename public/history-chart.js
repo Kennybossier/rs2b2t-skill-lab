@@ -2,7 +2,7 @@ import {snapshotApi} from './snapshot-api.js';
 
 const palette=['#c6e58b','#8bd9df','#e5b58b','#b6a1ef','#f294a6','#91b9f7','#ddd18a','#92d4b1','#d7a5d1','#b3c1cb'];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const format=(v,kind)=>kind==='closest'?v.toLocaleString('en-GB',{maximumFractionDigits:1})+' h':v.toLocaleString('en-GB',{maximumFractionDigits:2})+' pts';
+const format=(v,kind)=>kind==='closest'?v.toLocaleString('en-GB',{maximumFractionDigits:1})+' h':v.toLocaleString('en-GB',{maximumFractionDigits:0})+' pts';
 const shortDate=s=>new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
 const resizeListeners=new WeakMap();
 export function renderHistory(target,data,kind){
