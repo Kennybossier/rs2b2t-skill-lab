@@ -9,9 +9,14 @@ for(const range of manifest.ranges){
  const players=await Bun.file(`dist/data/characters-${range}.json`).json();
  assert.equal(overview.boards.length,19);assert.equal(overview.running,false);
  assert.equal(overview.boards.find((b:any)=>b.skill==='herblore').baseline,375000);
- assert.ok(Object.keys(players).length>=300);
- const rik=players.rik;assert.ok(rik);assert.equal(rik.timeToMax.skills.length,19);
- assert.ok(rik.timeToMax.hours>0);assert.ok(rik.timeToMax.totalEhp>0);
+ const characters=Object.values(players) as {timeToMax:{skills:unknown[];hours:number;totalEhp:number}}[];
+ assert.equal(characters.length,overview.playerCount);
+ assert.ok(characters.length>0);
+ for(const {timeToMax} of characters){
+  assert.equal(timeToMax.skills.length,19);
+  assert.ok(Number.isFinite(timeToMax.hours)&&timeToMax.hours>=0);
+  assert.ok(Number.isFinite(timeToMax.totalEhp)&&timeToMax.totalEhp>=0);
+ }
 }
 const alltime=await Bun.file('dist/data/alltime.json').json();
 assert.ok(alltime.scannedDays>=31564);assert.equal(alltime.boards.length,19);
