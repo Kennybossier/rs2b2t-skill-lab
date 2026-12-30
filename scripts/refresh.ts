@@ -1,3 +1,4 @@
+import {mergeRoster} from '../src/roster';
 import {mkdir,copyFile,readFile,writeFile,access} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 const state=resolve('state');await mkdir(state,{recursive:true});
@@ -20,7 +21,7 @@ for(const player of history.players){
  if(player.next>=player.days.length&&player.days.includes(today)){player.days=player.days.filter((day:string)=>day!==today).concat(today);player.next=player.days.length-1;extended=true;}
 }
 if(extended){history.complete=false;history.running=false;await writeFile(historyFile,JSON.stringify(history));}
-const {handleXpRoute,parseBoard,character}=await import('../src/xpAnalytics');
+const {handleXpRoute,parseBoard,character,source}=await import('../src/xpAnalytics');
 const route=async(path:string,method='GET')=>{
  const response=await handleXpRoute(new Request('http://localhost/api/xp/'+path,{method}));
  if(!response.ok)throw new Error(`Data update failed: ${response.status}`);
@@ -44,22 +45,45 @@ for(const range of ['7','1','30']){
   if(previous)saved.snapshots=saved.snapshots.filter((s:any)=>s.range!==range).concat(previous);
   await writeFile(file,JSON.stringify(saved));continue;
  }
- const players=new Map(current.players.map((p:any)=>[p.slug,p]));
- // Discover the complete public overall roster, rather than just skill contenders.
- const seen=new Set<string>();
- for(let page=1;page<=100;page++){
+ const players=mergeRoster(previous,current);
+ const refreshed=new Set<string>(current.players.map((p:any)=>p.slug));
+ // Refresh the leaders every run and resume the long tail at the saved page.
+ let resumeAfter=previous?.resumeAfter;
+ let page=previous?.nextPage??(previous?.players.length>=2100?101:3);
+ const stop=Date.now()+6*60_000;
+ const visited=new Set<number>();
+ const queue=[1,2];
+ while(Date.now()<stop){
+  const priority=queue.length>0;
+  const index=queue.shift()??page;
+  if(visited.has(index))break;
+  visited.add(index);
   try{
-   await Bun.sleep(150);
-   const response=await fetch(`https://rs2b2t.com/progress?range=${range}&skill=overall&sort=level&dir=desc&page=${page}`,{signal:AbortSignal.timeout(20000)});
-   if(!response.ok)throw new Error(`HTTP ${response.status}`);
-   const rows=parseBoard(await response.text(),'overall');
-   const fresh=rows.filter(p=>!seen.has(p.slug));
-   if(!fresh.length)break;
-   for(const row of fresh){seen.add(row.slug);if(!players.has(row.slug)){
-    try{players.set(row.slug,await character(row.slug,range));}catch{warnings.push(`Some ${range}-day characters could not be refreshed.`);}
-   }}
-  }catch{warnings.push(`The ${range}-day roster is partial; available characters are shown.`);break;}
+   const html=await source(`/progress?range=all&skill=overall&sort=level&dir=desc&page=${index}`);
+   const rows=parseBoard(html,'overall');
+   const start=priority?0:rows.findIndex(row=>row.slug===resumeAfter)+1;
+   for(const row of rows.slice(start)){
+    if(refreshed.has(row.slug))continue;
+    try{
+     const profile=await character(row.slug,range);
+     players.set(row.slug,{...profile,observedAt:Date.now()});
+     refreshed.add(row.slug);
+    }catch{warnings.push(`Some ${range}-day profiles could not be refreshed.`);}
+    if(!priority)resumeAfter=row.slug;
+    if(Date.now()>=stop)break;
+   }
+   if(!priority){
+    if(Date.now()>=stop)break;
+    resumeAfter=undefined;
+    page=rows.length&&html.includes('page='+(index+1)+'"')?index+1:3;
+   }
+  }catch{
+   warnings.push(`The ${range}-day scan paused at page ${index}. Previous profiles are retained.`);
+   break;
+  }
  }
+ current.nextPage=page;
+ current.resumeAfter=resumeAfter;
  current.players=[...players.values()];current.updatedAt=Date.now();current.phase='Published snapshot';
  saved.snapshots=saved.snapshots.filter((s:any)=>s.range!==range).concat(current);
  await writeFile(file,JSON.stringify(saved));console.log(`${range}-day snapshot: ${players.size} characters`);

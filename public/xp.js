@@ -22,13 +22,62 @@ function getReference(skill) {
     if(snapshot)return snapshot.boards?.find(b=>b.skill===skill)?.baseline??null;
     return player?.referenceRates?.[skill]??null;
 }
+let rankings=[], board='closest', page=0;
+const pageSize=10;
+const boardInfo={
+    closest:['Closest to max','Estimated training hours left across all skills.'],
+    efficiency:['Efficiency','Lifetime EHP as a percentage of hours online.'],
+    points:['XP/h points','Best hours earn 5, 4, 3, 2 or 1 point per skill.']
+};
+function renderStandings(){
+    if(!allTime)return;
+    const points=board==='points', efficiency=board==='efficiency';
+    const eligible=rankings.filter(p=>p.efficiency!==null);
+    const rows=points?allTime.scoreboard:efficiency?eligible.sort((a,b)=>
+        b.efficiency-a.efficiency||b.total-a.total||a.name.localeCompare(b.name)):rankings;
+    const query=$('#rank-filter').value.trim().toLowerCase().replaceAll(' ','_');
+    const matches=rows.map((player,i)=>({player,rank:i+1}))
+        .filter(({player})=>player.slug.includes(query));
+    page=Math.min(page,Math.max(0,Math.ceil(matches.length/pageSize)-1));
+    const offset=page*pageSize;
+    const cols=points?['#','Player','Points']:efficiency?['#','Player','EHP','Online (h)','Efficiency']:['#','Player','99s','Hours left','Efficiency'];
+    const items=matches.slice(offset,offset+pageSize).map(({player:p,rank})=>{
+        const cells=points?[fmt(p.points)]:efficiency?[fmt(p.total,1),fmt(p.hoursOnline,1),fmtEfficiency(p)]:
+            [p.skillsMaxed,fmtHours(p.hoursToMax),fmtEfficiency(p)];
+        const primary=points?0:efficiency?2:1;
+        const values=cells.map((value,i)=>`<td class="${i===primary?'ehp':''}">${value}</td>`).join('');
+        return `<tr class="${rank<=3?'podium':''}"><td>${rank}</td><td>${link(p)}</td>${values}</tr>`;
+    });
+    $('#board-title').textContent=boardInfo[board][0];
+    $('#rank-note').textContent=boardInfo[board][1]+' '+fmt(rows.length)+' ranked.';
+    $('#missing-time').textContent=fmt(rankings.length-eligible.length)+' profiles lack positive lifetime hours. They appear in Closest to max.';
+    const empty=points?'No matching player has a top-five hour in the sample.':efficiency?
+        'No matching ranked profile with recorded playtime.':'No matching profile in this snapshot.';
+    $('#totals').innerHTML=items.length?tableRows(items,cols):`<p class="empty">${empty}</p>`;
+    $('#page-info').textContent=matches.length?`${fmt(offset+1)}–${fmt(offset+items.length)} of ${fmt(matches.length)}`:'0 results';
+    $('#prev').disabled=page===0;
+    $('#next').disabled=offset+pageSize>=matches.length;
+}
+for(const button of document.querySelectorAll('[data-board]')){
+    button.addEventListener('click',()=>{
+        board=button.dataset.board;
+        page=0;
+        for(const tab of document.querySelectorAll('[data-board]'))tab.setAttribute('aria-pressed',String(tab===button));
+        $('#max-history').hidden=board!=='closest';
+        $('#points-history').hidden=board!=='points';
+        $('#efficiency-info').hidden=board!=='efficiency';
+        renderStandings();
+        window.dispatchEvent(new Event('resize'));
+    });
+}
+$('#rank-filter').addEventListener('input',()=>{page=0;renderStandings();});
+$('#prev').addEventListener('click',()=>{page--;renderStandings();});
+$('#next').addEventListener('click',()=>{page++;renderStandings();});
+
 function render() {
     if(!snapshot)return;
     $('#status').textContent=snapshot.error ? `${snapshot.phase}: ${snapshot.error} Use Refresh to retry.` : `${snapshot.phase} · ${snapshot.playerCount} characters · 2004Tracker level-based rates · player data as of ${new Date(snapshot.updatedAt).toLocaleString()}`;
     $('#refresh').disabled=snapshot.running||snapshot.recordsRunning;
-    $('#records').disabled=Boolean(allTime?.running);
-    $('#records').textContent=allTime?.running?'Scanning all-time history…':allTime?.complete?'Scan all-time again':allTime?.startedAt?'Resume all-time scan':'Scan all-time top 5 XP/h';
-    $('#alltime-pause').hidden=true; $('#records').hidden=true;
     const progress=allTime?.progress;
     $('#scan-progress').hidden=!allTime?.startedAt||!progress;
     if(progress){
@@ -39,16 +88,7 @@ function render() {
         $('#scan-progress-note').textContent=`${fmt(progress.checkedDays)} / ${fmt(progress.totalDays)} queued player-days checked · ${fmt(progress.historiesIndexed)} / ${fmt(progress.historiesTotal)} histories indexed${progress.stage==='indexing'?' · day totals grow as histories are indexed':''}`;
     }
     $('#alltime-status').textContent=allTime?.startedAt?`All-time scan: ${allTime.phase} · ${allTime.discoveredSkills}/19 skills · ${allTime.overallPlayers?.length||0}/40 overall total-level players included · ${allTime.playerCount} skill/player pairs · ${allTime.scannedDays} historical player-days checked${allTime.unavailableDays?' · '+allTime.unavailableDays+' days without hourly data':''}${allTime.error?' · '+allTime.error:''}`:'Start the all-time scan to compare observed hourly records. Progress is saved and can be resumed.';
-    $('#coverage').textContent=snapshot.running?'Collecting':'Sampled players';
-    $('#totals').className='';
-    $('#totals').innerHTML=snapshot.leaders.length?tableRows(snapshot.leaders.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td>${p.skillsMaxed} / 19</td><td class="ehp">${fmtHours(p.hoursToMax)}</td><td>${fmtEfficiency(p)}</td></tr>`),['#','Character','99s','Hours left','Efficiency']):'<p class="loading">Waiting for character data…</p>';
-    $('#rank-note').textContent=`Estimated among ${snapshot.playerCount} inspected characters. Efficiency uses lifetime EHP and hours online.`;
-    const efficiencyLeaders = snapshot.efficiencyLeaders ?? [];
-    $('#efficiency-leaders').innerHTML=efficiencyLeaders.length
-        ? tableRows(efficiencyLeaders.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td>${fmt(p.total,1)}</td><td>${fmt(p.hoursOnline,1)}</td><td class="ehp">${fmtEfficiency(p)}</td></tr>`),['#','Character','EHP earned','Hours online','Efficiency'])
-        : '<p class="muted">Waiting for a published snapshot with playtime.</p>';
-    const scores=allTime?.scoreboard??[];
-    $('#xp-scoreboard').innerHTML=scores.length?tableRows(scores.map((p,i)=>`<tr><td>${i+1}</td><td>${link(p)}</td><td class="ehp">${fmt(p.points)}</td></tr>`),['#','Character','Points']):'<p class="muted">No hourly records in this snapshot yet.</p>';
+    renderStandings();
     const expanded=new Set([...document.querySelectorAll('.skill-card details[open]')].map(d=>d.closest('article').dataset.skill));
     $('#skills').innerHTML=skills.map((skill,i)=>{
         const b=snapshot.boards.find(b=>b.skill===skill),history=allTime?.boards?.find(b=>b.skill===skill),rate=getReference(skill);
@@ -71,7 +111,7 @@ function renderPlayer() {
     const totalHours=estimate.hours,remaining=estimate.remainingXp;
     const maxed=estimate.skillsMaxed,completion=(1-remaining/(MAX_XP*rows.length))*100;
     const panel=$('#character');panel.hidden=false;
-    panel.innerHTML=`<div class="char-title"><div><div class="eyebrow">TIME TO MAX · ALL 19 SKILLS</div><h2>${esc(p.name)}</h2></div><button id="close-character" aria-label="Close character report">✕</button></div><div class="char-stats"><div class="time-to-max"><strong>${fmtHours(totalHours)}</strong><span>Estimated training time to max</span></div><div><strong>${maxed} / 19</strong><span>Skills at level 99</span></div><div><strong>${fmt(remaining)}</strong><span>XP still needed</span></div><div><strong>${fmt(estimate.totalEhp,1)}</strong><span>Efficient hours played</span></div></div><div class="max-progress"><div><span>${fmt(completion,1)}% of XP toward all 99s</span><span>Target: 13,034,431 XP per skill</span></div><progress max="100" value="${completion}" aria-label="XP progress toward level 99 in every skill"></progress></div>${missing.length?`<p class="small error">Total pending: ${missing.map(s=>title(s.skill)).join(', ')} ${missing.length===1?'has a':'have'} missing source rate. Known skills total ${fmt(knownHours,1)} h.</p>`:''}<div class="table-scroll"><table class="character-table"><thead><tr><th>Skill</th><th>Level</th><th>XP to 99</th><th>Current rate XP/h</th><th>Hours to 99</th><th>EHP</th><th>Your avg XP/h</th><th>Pace</th><th>Best 1h · all-time</th></tr></thead><tbody>${rows.map(s=>{
+    panel.innerHTML=`<div class="char-title"><div><div class="eyebrow">PROFILE · ${range} DAYS ${p.observedAt?' · '+new Date(p.observedAt).toLocaleDateString():''}</div><h2>${esc(p.name)}</h2></div><button id="close-character" aria-label="Close character report">✕</button></div><div class="char-stats"><div class="time-to-max"><strong>${fmtHours(totalHours)}</strong><span>Estimated training time to max</span></div><div><strong>${maxed} / 19</strong><span>Skills at level 99</span></div><div><strong>${fmt(remaining)}</strong><span>XP still needed</span></div><div><strong>${fmt(estimate.totalEhp,1)}</strong><span>Efficient hours played</span></div></div><div class="max-progress"><div><span>${fmt(completion,1)}% of XP toward all 99s</span><span>Target: 13,034,431 XP per skill</span></div><progress max="100" value="${completion}" aria-label="XP progress toward level 99 in every skill"></progress></div>${missing.length?`<p class="small error">Total pending: ${missing.map(s=>title(s.skill)).join(', ')} ${missing.length===1?'has a':'have'} missing source rate. Known skills total ${fmt(knownHours,1)} h.</p>`:''}<div class="table-scroll"><table class="character-table"><thead><tr><th>Skill</th><th>Level</th><th>XP to 99</th><th>Current rate XP/h</th><th>Hours to 99</th><th>EHP</th><th>Your avg XP/h</th><th>Pace</th><th>Best 1h · all-time</th></tr></thead><tbody>${rows.map(s=>{
         const record=hours.get(`${p.slug}:${s.skill}`);
         const hour=record==='loading'?'Loading…':record?.error?`<span title="${esc(record.error)}">Not in snapshot</span>`:record!==undefined?(record?`<span title="${esc(windowTime(record))}">${fmt(record.xp)} XP</span>`:'No full window'):`<button data-hour="${s.skill}">Check hour ↗</button>`;
         return `<tr><td>${title(s.skill)}</td><td>${s.level}</td><td>${fmt(s.remaining)}</td><td>${s.passive?'Passive':fmt(s.reference)}</td><td class="ehp">${s.passive&&s.remaining?'Alongside combat':fmtHours(s.hoursLeft)}</td><td>${fmt(s.ehp,1)}</td><td title="${fmt(s.gains)} XP / ${fmt(s.hours,1)} reported skill hours">${fmt(s.rate)}</td><td class="pace">${s.rate!==null&&s.reference?fmt(s.rate/s.reference,2)+'×':'—'}</td><td>${hour}</td></tr>`;
@@ -81,9 +121,9 @@ function renderPlayer() {
 function filterSkills(){const query=$('#skill-filter').value.trim().toLowerCase();document.querySelectorAll('.skill-card').forEach(el=>el.hidden=!title(el.dataset.skill).toLowerCase().includes(query));}
 async function poll() {
     clearTimeout(pollTimer);const version=++pollVersion;
-    try{const [data,records]=await Promise.all([api('overview'),api('alltime')]);if(version!==pollVersion)return;snapshot=data;allTime=records;render();}
-    catch(e){if(version===pollVersion)$('#status').textContent=e.message;}
-    if(version===pollVersion)pollTimer=setTimeout(poll,snapshot?.running||snapshot?.recordsRunning||allTime?.running?2500:30000);
+    try{const [data,records,players]=await Promise.all([api('overview'),api('alltime'),api('rankings')]);if(version!==pollVersion)return;snapshot=data;allTime=records;rankings=players;render();}
+    catch(e){if(version===pollVersion)$('#notice').textContent=e.message;}
+    if(version===pollVersion&&!snapshot)pollTimer=setTimeout(poll,30000);
 }
 async function search(name) {
     const version=++searchVersion;
@@ -92,31 +132,30 @@ async function search(name) {
     try{
         const data=await api(`character?name=${encodeURIComponent(name)}`);
         if(version!==searchVersion)return;
-        player=data;selectedName=data.name;$('#name').value=data.name;$('#notice').textContent='';renderPlayer();
+        if(data.fallbackRange){range=data.fallbackRange;$('#range').value=range;poll();}
+        player=data;selectedName=data.name;$('#name').value=data.name;$('#notice').textContent=data.fallbackRange?'Showing the available '+range+'-day profile.':'';renderPlayer();
         history.replaceState(null,'',`?name=${encodeURIComponent(data.name)}&range=${range}`);
         $('#character').scrollIntoView({behavior:'smooth',block:'start'});
-    }catch(e){if(version===searchVersion)$('#notice').textContent=e.message;}
+    }catch(e){if(version===searchVersion){player=null;$('#character').hidden=true;$('#notice').textContent=e.message;}}
 }
 $('#search').addEventListener('submit',e=>{e.preventDefault();search($('#name').value);});
 $('#range').addEventListener('change',()=>{
     range=$('#range').value;searchVersion++;snapshot=null;player=null;$('#character').hidden=true;
     const params=new URLSearchParams({range});if(selectedName)params.set('name',selectedName);
     history.replaceState(null,'',`?${params}`);
-    $('#status').textContent='Loading reference window…';$('#skills').innerHTML='';$('#totals').textContent='Loading…';
+    $('#status').textContent='Loading reference window…';$('#skills').innerHTML='';
     if(selectedName)search(selectedName);poll();
 });
 $('#skill-filter').addEventListener('input',filterSkills);
 $('#refresh').addEventListener('click',async()=>{
     $('#refresh').disabled=true;
     try{
-        await loadManifest(true);hours.clear();
+        updateManifest(await loadManifest(true));hours.clear();
         if(selectedName)search(selectedName);
         await Promise.all([poll(),reloadHistory()]);
     }catch(e){$('#notice').textContent=e.message;}
     finally{$('#refresh').disabled=false;}
 });
-$('#records').addEventListener('click',async()=>{try{$('#records').disabled=true;allTime=await api(`alltime?action=${allTime?.complete?'restart':'start'}`,'POST');render();poll();}catch(e){$('#notice').textContent=e.message;$('#records').disabled=false;}});
-$('#alltime-pause').addEventListener('click',async()=>{try{allTime=await api('alltime?action=pause','POST');render();poll();}catch(e){$('#notice').textContent=e.message;}});
 document.addEventListener('click',async e=>{
     const target=e.target.closest('button');if(!target)return;
     if(target.dataset.player)search(target.dataset.player.replace(/_/g,' '));
@@ -128,14 +167,17 @@ document.addEventListener('click',async e=>{
         if(player?.slug===slug)renderPlayer();
     }
 });
+function updateManifest(manifest){
+ for(const option of $('#range').options)option.disabled=!manifest.ranges.includes(option.value);
+ $('#characters').innerHTML=manifest.characters.map(p=>`<option value="${esc(p.name)}"></option>`).join('');
+ $('#snapshot-note').textContent=`${manifest.characters.length.toLocaleString()} profiles · Published ${new Date(manifest.builtAt).toLocaleString()} · Rolling updates every 6 hours.${manifest.warning?' '+manifest.warning:''}`;
+}
 const params=new URLSearchParams(location.search);
 try {
  const manifest=await loadManifest();
  const requested=params.get('range')||'7';
  range=manifest.ranges.includes(requested)?requested:manifest.ranges[0];
  $('#range').value=range;
- for(const option of $('#range').options)option.disabled=!manifest.ranges.includes(option.value);
- $('#characters').innerHTML=manifest.characters.map(p=>`<option value="${esc(p.name)}"></option>`).join('');
- $('#snapshot-note').textContent=`Public snapshot: ${new Date(manifest.builtAt).toLocaleString()} · ${manifest.characters.length} searchable characters. Player data dates appear below. Updates run every 6 hours.${manifest.warning?' '+manifest.warning:''}`;
+ updateManifest(manifest);
  poll();reloadHistory();if(params.get('name'))search(params.get('name'));
 }catch(error){$('#status').textContent=error.message;}

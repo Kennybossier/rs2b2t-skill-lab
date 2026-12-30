@@ -213,7 +213,7 @@ export function rankPlayers(players:Player[],asOf=Date.now()) {
     }).filter(p=>p.hoursToMax!==null).sort((a,b)=>a.hoursToMax!-b.hoursToMax!||a.name.localeCompare(b.name));
     const efficiencyLeaders = ranked.filter(p=>p.efficiency!==null)
         .sort((a,b)=>b.efficiency!-a.efficiency!||b.total-a.total||a.name.localeCompare(b.name)).slice(0,10);
-    return {leaders:ranked.slice(0,10),efficiencyLeaders};
+    return {ranked,leaders:ranked.slice(0,10),efficiencyLeaders};
 }
 async function collect(s:Snapshot) {
     try {
@@ -369,12 +369,12 @@ export function allTimeStatus(bestHours: HourCandidate[] | undefined = allTime?.
             return {skill,leaders,referenceRate:trackerRate(skill,MAX_SKILL_XP),observedMedian:topFiveMedian(leaders.map(p=>p.xp)),referenceSample:leaders.length,players:players.length,overallPlayers:(allTime!.overallPlayers??[]).filter(p=>players.some(c=>c.slug===p.slug)).length,scannedDays:players.reduce((n,p)=>n+p.next,0),totalDays:players.reduce((n,p)=>n+(p.days?.length??0),0),historiesRead:players.filter(p=>p.days!==null).length};
         });
     return {running:allTime.running,complete:allTime.complete,phase:allTime.phase,error:allTime.error,startedAt:allTime.startedAt,updatedAt:allTime.updatedAt,scannedDays:allTime.scannedDays,unavailableDays:allTime.unavailableDays,playerCount:allTime.players.length,discoveredSkills:allTime.discoveredSkills,overallPlayers:allTime.overallPlayers??[],progress:scanProgress(allTime),
-        boards,scoreboard:scoreHourlyRecords(boards).slice(0,10)};
+        boards,scoreboard:scoreHourlyRecords(boards)};
 }
 async function runAllTimeScan(){
     const job=allTime!;job.running=true;job.error=null;pauseAllTime=false;
     try {
-        if(job.overallPlayers?.length!==40){
+        {
             job.phase='Adding the top 40 overall total-level players to every skill';
             const first=parseBoard(await source('/progress?range=all&skill=overall&sort=level&dir=desc&page=1'),'overall');
             const second=parseBoard(await source('/progress?range=all&skill=overall&sort=level&dir=desc&page=2'),'overall');
@@ -382,14 +382,14 @@ async function runAllTimeScan(){
             addOverallContenders(job.players,job.overallPlayers);
             job.complete=false;job.updatedAt=Date.now();saveAllTime();
         }
-        for(let i=job.discoveredSkills;i<SKILLS.length&&!pauseAllTime;i++){
+        for(let i=0;i<SKILLS.length&&!pauseAllTime;i++){
             const skill=SKILLS[i];job.phase=`Finding all-time ${skillName(skill)} contenders`;
             const rates=parseBoard(await source(`/progress?range=all&skill=${skill}&sort=rate&dir=desc`),skill);
             const xp=parseBoard(await source(`/progress?range=all&skill=${skill}&sort=xp&dir=desc`),skill);
             const candidates=new Map([...rates.slice(0,10),...xp.slice(0,10)].map(p=>[p.slug,p]));
             const existing=new Set(job.players.filter(p=>p.skill===skill).map(p=>p.slug));
             for(const p of candidates.values())if(!existing.has(p.slug))job.players.push({skill,name:p.name,slug:p.slug,days:null,next:0,best:null,edges:{}});
-            job.discoveredSkills=i+1;job.updatedAt=Date.now();saveAllTime();
+            job.discoveredSkills=Math.max(job.discoveredSkills,i+1);job.updatedAt=Date.now();saveAllTime();
         }
         // Round-robin passes give every skill results before fully exhausting one player.
         while(!pauseAllTime&&job.discoveredSkills===SKILLS.length){
@@ -475,6 +475,6 @@ export async function handleXpRoute(req:Request,asOf=Date.now()):Promise<Respons
                 candidates:b.candidates.map(p=>adjustedActivity(p,performanceFactor(p.slug,asOf)))
                     .sort((a,b)=>(b.rate??0)-(a.rate??0))};
         });
-        return reply({...s,players:undefined,boards,...rankPlayers(s.players,asOf),playerCount:s.players.length,verified:false,unseenUpperBound:null,referenceSource:RATE_SOURCE,referenceProvisional:false});
+        return reply({...s,players:undefined,boards,...rankPlayers(s.players,asOf),ranked:undefined,playerCount:s.players.length,verified:false,unseenUpperBound:null,referenceSource:RATE_SOURCE,referenceProvisional:false});
     }catch(error){return reply({error:error instanceof Error?error.message:String(error)},502);}
 }

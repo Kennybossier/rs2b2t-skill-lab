@@ -21,6 +21,7 @@ export async function snapshotApi(path,range,method='GET'){
  const url=new URL(path,'https://snapshot.invalid/'),operation=url.pathname.slice(1);
  if(operation==='refresh'){await loadManifest(true);return json(`overview-${range}.json`);}
  if(method!=='GET')throw new Error('Data collection runs on GitHub Actions; visitors can view the published snapshot.');
+ if(operation==='rankings')return json('rankings.json');
  if(operation==='overview')return json(`overview-${range}.json`);
  if(operation==='alltime')return json('alltime.json');
  if(operation==='history')return json('history.json');
@@ -28,7 +29,12 @@ export async function snapshotApi(path,range,method='GET'){
   const slug=(url.searchParams.get('name')??'').trim().toLowerCase().replace(/ /g,'_');
   if(!/^[a-z0-9_]{1,12}$/.test(slug))throw new Error('Use a character name of 1–12 letters, numbers or spaces.');
   const players=await json(`characters-${range}.json`);
-  if(!Object.hasOwn(players,slug))throw new Error('Character not present in this activity-window snapshot. Try another window or wait for the next data update.');
+  if(!Object.hasOwn(players,slug)){
+   const fallback=(await loadManifest()).characters.find(p=>p.slug===slug);
+   if(!fallback)throw new Error('No profile collected yet. The roster expands with scheduled scans.');
+   const alternate=await json(`characters-${fallback.range}.json`);
+   return {...alternate[slug],fallbackRange:fallback.range};
+  }
   return players[slug];
  }
  if(operation==='hour'){

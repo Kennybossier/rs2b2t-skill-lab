@@ -1,0 +1,76 @@
+:root {
+  --bg:#0e1515;
+  --panel:#151f20;
+  --edge:#2b3c3b;
+  --accent:#b9ed91;
+  --muted:#a2b7b4;
+  --gold:#f2cb89;
+}
+body {background:linear-gradient(160deg,#172624,transparent 620px),var(--bg)}
+main,header {width:min(1240px,94%);margin:auto;padding-inline:0}
+main {padding-top:28px}
+header {height:64px}
+.intro {display:flex;margin-bottom:18px;gap:12px}
+h1 {margin:0;font-size:clamp(26px,3vw,38px)}
+h2 {font-size:21px}
+button,input,select {background:#1c2a2a;border-color:#384b4a}
+button:disabled {cursor:default}
+.search-panel {background:#182625;border-color:#364d46;padding:16px 20px;align-items:end;gap:16px}
+.search-panel form {max-width:none;min-width:0}
+.search-row input {background:#0e1818;padding:10px 14px}
+.search-panel label {font-size:12px;color:#c1d4ce;margin-bottom:6px;display:block}
+.period {margin:0}
+.period select {min-width:160px}
+.board-tabs {display:flex;border-bottom:1px solid var(--edge);gap:24px;margin:16px 0 18px}
+.board-tabs button {border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--muted);font-weight:600;padding:12px 2px}
+.board-tabs [aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.overview {grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:start}
+.panel,.skill-card {border-radius:12px}
+.standings,.trends {min-width:0;padding:20px}
+.standings input {width:160px;font-size:13px;padding:8px 11px}
+.standings table {font-size:14px}
+.standings th {font-size:12px;white-space:nowrap}
+.standings td,.standings th {padding:10px 5px}
+.standings td {border-color:var(--edge)}
+.standings tr:hover {background:#1e302d}
+.standings td:first-child {width:44px;font-variant-numeric:tabular-nums}
+.standings .podium td:first-child {color:var(--gold);font-weight:700}
+.pager {display:flex;align-items:center;justify-content:space-between;margin-top:16px;font-size:12px;color:var(--muted)}
+.pager button {padding:7px 10px}
+.history-chart {padding:0;margin:0;border:0}
+.history-heading strong {font-size:17px}
+.history-heading strong span {font-size:12px}
+.history-note,.history-results,.history-date,.history-legend button {font-size:12px}
+.history-results {gap:6px 25px}
+.history-legend button {padding:4px 8px}
+.history-plot svg {height:auto}
+.coverage-details {margin:18px 0;color:var(--muted);font-size:13px}
+summary {cursor:pointer}
+.coverage-details summary {color:var(--ink)}
+.method {margin-top:16px;background:var(--panel)}
+.method p {max-width:85ch}
+#character {background:var(--panel);scroll-margin-top:12px}
+#character td:first-child {position:sticky;left:0;background:var(--panel)}
+@media(max-width:980px){
+  .overview {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px){
+  .search-panel {display:block;padding:14px}
+  .period {display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+  .period label {margin:0}
+  .period select {min-width:0}
+  .intro h1 {font-size:25px}
+  .actions button {padding:7px;font-size:11px}
+  .board-tabs {gap:0;justify-content:space-between;font-size:13px}
+  .standings,.trends {padding:14px}
+  .standings input {flex:1;min-width:114px}
+  .standings h2 {font-size:18px}
+  .standings table,.standings th {font-size:11px}
+  .standings td,.standings th {padding:10px 3px}
+  .standings td:first-child {width:24px}
+  .standings .optional {display:none}
+  .history-results {grid-template-columns:1fr}
+  .history-heading strong span {display:block}
+  #character .char-stats {display:grid;grid-template-columns:1fr 1fr}
+  .char-stats .time-to-max strong,.char-stats strong {font-size:19px}
+}

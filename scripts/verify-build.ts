@@ -19,9 +19,12 @@ for(const range of manifest.ranges){
   assert.ok(Number.isFinite(timeToMax.totalEhp)&&timeToMax.totalEhp>=0);
  }
 }
+const rankings=await Bun.file('dist/data/rankings.json').json();
+assert.equal(new Set(rankings.map((row:any)=>row.slug)).size,manifest.characters.length);
+assert.equal(rankings.length,manifest.characters.length);
 const alltime=await Bun.file('dist/data/alltime.json').json();
 assert.ok(alltime.scannedDays>=31564);assert.equal(alltime.boards.length,19);
-assert.ok(alltime.scoreboard.length>0&&alltime.scoreboard.length<=10);
+assert.ok(alltime.scoreboard.length>0);
 assert.ok(alltime.scoreboard.every((p:any,i:number)=>Number.isInteger(p.points)&&(i===0||alltime.scoreboard[i-1].points>=p.points)));
 const hours=await Bun.file('dist/data/hours.json').json();
 for(const board of alltime.boards)for(const record of board.leaders){
