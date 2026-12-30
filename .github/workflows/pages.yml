@@ -10,6 +10,10 @@ on:
         description: Refresh public player data before publishing
         type: boolean
         default: true
+      records:
+        description: Check additional hourly contenders
+        type: boolean
+        default: true
       backfill:
         description: Resume historical leaderboard backfill
         type: boolean
@@ -59,6 +63,11 @@ jobs:
       - name: Fill missing lifetime playtime
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh)
         run: bun run scripts/backfill-playtime.ts
+      - name: Check additional hourly contenders
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.records)
+        env:
+          RECORD_MINUTES: ${{ github.event_name == 'schedule' && '8' || '2' }}
+        run: bun run scripts/discover-records.ts
       - run: bun run build
       - run: bun run scripts/verify-build.ts
       - name: Save durable leaderboard history

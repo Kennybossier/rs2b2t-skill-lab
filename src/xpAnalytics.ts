@@ -366,9 +366,9 @@ export function allTimeStatus(bestHours: HourCandidate[] | undefined = allTime?.
     const boards=SKILLS.map(skill=>{
             const players=allTime!.players.filter(p=>p.skill===skill);
             const leaders=topFiveHours(bestHours,skill,asOf);
-            return {skill,leaders,referenceRate:trackerRate(skill,MAX_SKILL_XP),observedMedian:topFiveMedian(leaders.map(p=>p.xp)),referenceSample:leaders.length,players:players.length,overallPlayers:(allTime!.overallPlayers??[]).filter(p=>players.some(c=>c.slug===p.slug)).length,scannedDays:players.reduce((n,p)=>n+p.next,0),totalDays:players.reduce((n,p)=>n+(p.days?.length??0),0),historiesRead:players.filter(p=>p.days!==null).length};
+            return {skill,leaders,referenceRate:trackerRate(skill,MAX_SKILL_XP),observedMedian:topFiveMedian(leaders.map(p=>p.xp)),referenceSample:leaders.length,players:bestHours.filter(p=>p.skill===skill).length,overallPlayers:(allTime!.overallPlayers??[]).filter(p=>players.some(c=>c.slug===p.slug)).length,scannedDays:players.reduce((n,p)=>n+p.next,0),totalDays:players.reduce((n,p)=>n+(p.days?.length??0),0),historiesRead:players.filter(p=>p.days!==null).length};
         });
-    return {running:allTime.running,complete:allTime.complete,phase:allTime.phase,error:allTime.error,startedAt:allTime.startedAt,updatedAt:allTime.updatedAt,scannedDays:allTime.scannedDays,unavailableDays:allTime.unavailableDays,playerCount:allTime.players.length,discoveredSkills:allTime.discoveredSkills,overallPlayers:allTime.overallPlayers??[],progress:scanProgress(allTime),
+    return {running:allTime.running,complete:allTime.complete,phase:allTime.phase,error:allTime.error,startedAt:allTime.startedAt,updatedAt:allTime.updatedAt,scannedDays:allTime.scannedDays,unavailableDays:allTime.unavailableDays,playerCount:bestHours.length,discoveredSkills:allTime.discoveredSkills,overallPlayers:allTime.overallPlayers??[],progress:scanProgress(allTime),
         boards,scoreboard:scoreHourlyRecords(boards)};
 }
 async function runAllTimeScan(){

@@ -36,7 +36,22 @@ export function createHistory(snapshots:any[],scan:any,now=Date.now()):HistorySt
  mergeHistory(history,snapshots,scan,now);
  return history;
 }
+export function ensurePair(history:HistoryState, player:{name:string;slug:string}, skill:string):HistoryPair {
+ const {slug,name}=player;
+ return history.pairs[skill+':'+slug] ??= {slug,name,skill,days:[],done:{},records:[],edges:{},indexed:true};
+}
+
 export function mergeHistory(history:HistoryState,snapshots:any[],scan:any,now=Date.now()){
+ // Keep every measured hour from recent scans, including older single-winner snapshots.
+ for(const snapshot of snapshots){
+  for(const board of snapshot.boards??[]){
+   for(const record of board.records??[board.record]){
+    if(!record)continue;
+    const {xp,from,to,samples}=record;
+    rememberHour(ensurePair(history,record,board.skill),{xp,from,to,samples});
+   }
+  }
+ }
  // Process probable leaders first, while ultimately including the entire roster.
  const players=snapshots.flatMap(s=>s.players??[]).sort((a,b)=>b.skills.reduce((n:number,s:any)=>n+Math.min(MAX_XP,s.xp),0)-a.skills.reduce((n:number,s:any)=>n+Math.min(MAX_XP,s.xp),0));
  for(const p of players)if(!Object.hasOwn(history.players,p.slug))Object.defineProperty(history.players,p.slug,{value:{slug:p.slug,name:p.name,skills:{}},enumerable:true,writable:true,configurable:true});
