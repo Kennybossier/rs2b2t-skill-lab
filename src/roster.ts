@@ -23,3 +23,9 @@ export function mergeRoster(previous: Window | undefined, current: Window) {
         slug, {...entry.player, observedAt: entry.updatedAt}
     ] as const));
 }
+
+export function nextRosterPage(page: number, html: string, count: number) {
+    // The first two pages are always refreshed separately.
+    const next = new RegExp('[?&](?:amp;)?page=' + (page + 1) + '([&"\'\\s>]|$)');
+    return count && next.test(html) ? page + 1 : 3;
+}

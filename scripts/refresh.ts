@@ -1,4 +1,4 @@
-import {mergeRoster} from '../src/roster';
+import {mergeRoster,nextRosterPage} from '../src/roster';
 import {mkdir,copyFile,readFile,writeFile,access} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 const state=resolve('state');await mkdir(state,{recursive:true});
@@ -75,7 +75,7 @@ for(const range of ['7','1','30']){
    if(!priority){
     if(Date.now()>=stop)break;
     resumeAfter=undefined;
-    page=rows.length&&html.includes('page='+(index+1)+'"')?index+1:3;
+    page=nextRosterPage(index,html,rows.length);
    }
   }catch{
    warnings.push(`The ${range}-day scan paused at page ${index}. Previous profiles are retained.`);
